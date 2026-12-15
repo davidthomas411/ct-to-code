@@ -557,7 +557,18 @@ S_t_pred = f"""<h2>Predicting the inhale motion from the exhale scan and a few n
 <li>Imposing only the predicted normal motion on an elastic lung (sliding) did not beat using the predicted field directly ({lpd['median_over_cases_copd_loo']['atlas_A_fem']} mm on COPDgene).</li>
 <li>Reading: the average shape of the motion is predictable from one number; the remaining error is patient-specific (regional ventilation, diaphragm motion) and needs more observed numbers or more training cases.</li></ul>"""
 
-S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_anim, S_t_recon, S_t_organ]
+
+pa = J("phase_analysis.json")["median_over_cases_by_phase"]
+S_t_phase = f"""<h2>4DCT across the breathing cycle (T00 to T40 against T50)</h2>
+{fig("phase_analysis.png", "Left three: log lung volume, liver shift and sternum shift relative to T50, one line per case. Right: model error against the error without registration, one point per case and phase.")}
+{tab(["Phase", "No registration", "Elastic per lobe (observed lobes)", "Atlas from the volume change only"], [row(k, v['none'], v['fem'], v['atlas']) for k, v in pa.items()])}
+<p>Median over the 10 cases of the median error on the 75 landmarks of each phase, mm.</p>
+<ul><li>The three parameters move smoothly and in order from T40 to T00 in every case (lung volume, liver, sternum), so a single scalar describes the position within the exhale half of the cycle.</li>
+<li>The one-number atlas stays within 0.2 to 0.6 mm of the elastic model that sees the observed lobes at every phase, and is slightly better at T30 and T40.</li>
+<li>Both models sit at 1.4 to 2.6 mm regardless of amplitude. Where the unregistered error is below about 2.5 mm (T30, T40) they give no gain; at T40 (1.26 mm) the model is worse than doing nothing, which puts the floor of this pipeline near 1.5 mm (landmark and segmentation accuracy and the 4.5 to 6 mm solver grid).</li>
+<li>Only T00 to T50 have landmarks; the second half of the cycle (T60 to T90) and hysteresis are not analyzed here. agy's CT-native pipeline segments all 10 phases and reports loop widths of about 1 mm, close to its tracking error.</li></ul>"""
+
+S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_t_phase, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
 S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]

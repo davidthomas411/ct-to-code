@@ -26,10 +26,10 @@ def load(c, phase):
     return np.fromfile(image_path(c, phase), dtype="<i2").reshape(nz, nx, nx).astype(np.float32)
 
 
-def landmarks(c, phase=None):
-    """(x, y, z) 1-based indices as floats. phase 0 or 50: the 300 landmarks; otherwise the 75 sampled landmarks."""
+def landmarks(c, phase=None, sampled=False):
+    """(x, y, z) 1-based indices as floats. phase 0 or 50: the 300 landmarks (sampled=True: the 75 landmarks of Sampled4D, available for T00 to T50); otherwise the 75 sampled landmarks."""
     d = case_dir(c); ext = glob.glob(f"{d}/[Ee]xtreme*")[0]
-    if phase in (0, 50):
+    if phase in (0, 50) and not sampled:
         f = [p for p in glob.glob(f"{ext}/*T{phase:02d}_xyz.txt")][0]
     else: f = glob.glob(f"{d}/Sampled4D/case{c}_4D-75_T{phase:02d}.txt")[0]
     return np.loadtxt(f)[:, :3]
