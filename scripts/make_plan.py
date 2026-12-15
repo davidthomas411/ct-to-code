@@ -14,7 +14,10 @@ def crop(f, box=None, w=560, frame=None):
 
 
 rc, rcs = J("copd_01_exp_full_recon_lungsh_k10.json"), J("copd_01_exp_full_recon_lungsh_truebody.json"); sk = J("copd_01_skeleton_exp.json"); hg = J("copd_01_skeleton_hinge.json"); tr = J("copd_01_exp_tree.json")
-ph = J("radius_phantom.json"); dm = J("density_vs_J.json"); pj = J("copd_01_pleura.json"); m1 = J("copd_01_motion_tre.json"); m2 = J("copd_01_motion2.json"); ls = J("copd_01_lungsurface.json")
+ph = J("radius_phantom.json"); dm = J("density_vs_J.json"); pj = J("copd_01_pleura.json"); import numpy as _np
+m1 = J("copd_01_motion_tre.json"); m2 = J("copd_01_motion2.json"); ls = J("copd_01_lungsurface.json")
+lm_none = round(float(_np.median([J(f'copd_{c:02d}_vessel_match.json')['no_registration']['median'] for c in range(1, 11)])), 1); lm_fem = round(float(_np.median([J(f'fem_copd_{c:02d}.json')['per_lobe_fem_sliding']['median'] for c in range(1, 11)])), 1); lm_vm = round(float(_np.median([J(f'copd_{c:02d}_vessel_match.json')['vessel_per_lobe_em_fem']['median'] for c in range(1, 11)])), 1); lm_reg = round(float(_np.median([J(f'copd_{c:02d}_vessel_match.json')['gpu_registration']['median'] for c in range(1, 11)])), 1)
+d4_none = round(float(_np.median([J(f'fem_d4_case{c:02d}.json')['no_registration']['median'] for c in range(1, 11)])), 1); d4_fem = round(float(_np.median([J(f'fem_d4_case{c:02d}.json')['per_lobe_fem_sliding']['median'] for c in range(1, 11)])), 1)
 v = lambda d: [x for x in d["variants"] if x["name"].startswith("+ heart")][0]; nums = rc["numbers"]; total = sum(nums.values()) + 2 * 172
 errs = [abs(s["boundary_error_mm"]) for s in ph["single"] if "boundary_error_mm" in s]; errs_old = [s["scale_error_mm"] for s in ph["single"] if "scale_error_mm" in s]
 figs = [
@@ -26,8 +29,8 @@ figs = [
     (crop("copd_01_motion.gif", (0, 40, 800, 400), 640, frame=7), "Model animation, exhale to inhale", f"parameter model landmark error {m2['F_kinematic_boundary_sliding']['tre']['median']} mm (none {m1['no_registration']['median']}, registration {m1['gpu_registration']['median']})")]
 cards = "".join(f'<figure><img src="{u}"><figcaption><b>{t}</b><br>{c}</figcaption></figure>' for u, t, c in figs)
 weeks = ["Dec 16", "Dec 23", "Dec 30", "Jan 6", "Jan 13", "Jan 20"]
-tasks = [("Programs, 10 cases, both phases", 0, 1), ("Body model: own contour (SMPL-X dropped)", 0, 0), ("Vessel trees matched; vessel landmarks", 1, 2), ("Motion model: diaphragm, J, slip; 10 cases", 1, 3),
-         ("DIR-Lab 4DCT: get, run as validation set", 0, 2), ("Figures, abstract text, co-author review", 3, 4), ("Submit (one week buffer)", 4, 4)]
+tasks = [("Programs, 10 cases, both phases", 0, 1), ("Body model: own contour (SMPL-X dropped)", 0, 0), ("Vessel trees matched, all 10 cases (done)", 1, 1), ("Motion: prediction version, 4DCT phases", 1, 3),
+         ("DIR-Lab 4DCT: segmented, run (done); phases", 0, 2), ("Figures, abstract text, co-author review", 3, 4), ("Submit (one week buffer)", 4, 4)]
 gantt = "".join(f'<div class="t">{n}</div>' + "".join(f'<div class="c{" on" if a <= i <= b else ""}"></div>' for i in range(6)) for n, a, b in tasks)
 html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Plan toward the AAPM abstract</title><style>
 @page{{size:letter landscape;margin:.3in}}*{{box-sizing:border-box}}body{{margin:0;font:10px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1f1f1f;background:#fff}}
@@ -50,12 +53,12 @@ ul{{margin:1px 0 4px 13px;padding:0;font-size:9px}}li{{margin:1px 0}}.k{{font-we
 <tr><td>Rib distance to inhale: none / hinge</td><td>{hg['median_mm']['none']} / {hg['median_mm']['hinge_1dof']} mm</td></tr>
 <tr><td>Inhale density error, 10 cases: none / mass conservation / fit on others</td><td>{dm['median_rmse_HU']['M0']} / {dm['median_rmse_HU']['M1']} / {dm['median_rmse_HU']['M3']} HU</td></tr>
 <tr><td>Lung slip against ribs, median</td><td>{pj['slip']['tangential_slip_vs_rib_mm']['median']} mm</td></tr>
-<tr><td>Landmark error: none / parameter model / registration</td><td>{m1['no_registration']['median']} / {m2['F_kinematic_boundary_sliding']['tre']['median']} / {m1['gpu_registration']['median']} mm</td></tr></table>
+<tr><td>Landmark error, 10 COPDgene cases: none / elastic per lobe / vessel matching / registration</td><td>{lm_none} / {lm_fem} / {lm_vm} / {lm_reg} mm</td></tr><tr><td>Landmark error, 10 4DCT cases: none / elastic per lobe</td><td>{d4_none} / {d4_fem} mm</td></tr></table>
 <div class="k">Claim today</div><ul><li>A thoracic CT written as about 10<sup>5</sup> numbers (primitives, materials, joints) that draws back to the scan.</li><li>Rib motion as one angle per rib; density change consistent with mass conservation; measured slip at the pleura.</li></ul>
-<div class="k">Not yet</div><ul><li>Motion accuracy (15 mm against 1.3 mm), programs beyond case 1, hysteresis, a viscous coefficient.</li></ul></div>
+<div class="k">Not yet</div><ul><li>Prediction of the inhale scan from exhale alone, programs beyond case 1, hysteresis, a viscous coefficient.</li></ul></div>
 <div><h2>Next six weeks (weeks beginning)</h2><div class="g"><div class="h"></div>{"".join(f'<div class="h">{w}</div>' for w in weeks)}{gantt}</div>
-<div class="k">Decision gates</div><ul><li><b>Dec 23:</b> 4DCT data in hand, or dropped from the abstract.</li><li><b>Jan 5:</b> if the motion model is not near 8 mm on most cases, the abstract is the representation plus the physical checks (density, rib hinge, slip); motion is feasibility.</li><li><b>Jan 12:</b> numbers frozen.</li></ul>
+<div class="k">Decision gates</div><ul><li><b>Dec 23:</b> 4DCT data in hand, or dropped from the abstract.</li><li><b>Jan 5:</b> motion is now 3.7 mm (COPDgene, vessel matching) and 2.3 mm (4DCT) with observed inhale surfaces. Decide whether the abstract also reports the prediction version (4.8 mm, leave one out).</li><li><b>Jan 12:</b> numbers frozen.</li></ul>
 <div class="box"><b>Draft headline:</b> a patient-specific anatomy program with materials and a kinematic tree reproduces a thoracic CT and explains breath-hold motion with interpretable parameters. Full text: notes/aapm_abstract_draft.md</div></div>
 <div><h2>Must have, and risks</h2><div class="k">Must have</div><ul><li>Programs and Dice for all 10 cases, not one.</li><li>Landmark error over 10 cases: parameter model, null model, registration.</li><li>Validation across motion amplitudes: DIR-Lab 4DCT (tidal) next to COPDgene (deep breath).</li><li>Figures from real data; every number from a run.</li></ul>
-<div class="k">Risks</div><ul><li>Motion model stays near 15 mm: diaphragm, J gradient and boundary correspondence are not in yet.</li><li>Prior work narrows novelty: vessel-tree matching, SMPL-family fits to CT (BOSS; a 2026 digital twin), 5DCT. The tissue layer on a kinematic tree is the differentiator.</li><li>DIR-Lab images cannot be redistributed: abstract figures need permission or other data.</li><li>Not checked: AAPM length limit and figure rules, co-author availability, whether a second dataset is needed.</li></ul></div></div></div></body></html>"""
+<div class="k">Risks</div><ul><li>The motion results register two scans through lobe surfaces and vessel trees (observed inhale surfaces); reviewers may call it registration, not a motion model.</li><li>Prior work narrows novelty: vessel-tree matching, SMPL-family fits to CT (BOSS; a 2026 digital twin), 5DCT. The tissue layer on a kinematic tree is the differentiator.</li><li>DIR-Lab images cannot be redistributed: abstract figures need permission or other data.</li><li>Not checked: AAPM length limit and figure rules, co-author availability, whether a second dataset is needed.</li></ul></div></div></div></body></html>"""
 open(f"{R}/aapm_plan.html", "w", encoding="utf-8").write(html); print("wrote", f"{R}/aapm_plan.html", len(html) // 1024, "kB")

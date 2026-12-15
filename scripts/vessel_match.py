@@ -246,7 +246,7 @@ def run_case(case, out_prefix=None, f_coarse=2, nu=0.30, use_sh_surface=True):
         Le[l] = a > 0
         Li[l] = b > 0
 
-    if use_sh_surface and os.path.exists(f"results/{c_}_lungsurface_L12.npz"):
+    if use_sh_surface and os.path.exists(f"results/{c_}_lungsurface_L12.npz") and f"insp_{LOBES[0]}" in np.load(f"results/{c_}_lungsurface_L12.npz").files:   # per-lobe surfaces exist only for runs without LUNGS_ONLY
         z_sh = np.load(f"results/{c_}_lungsurface_L12.npz")
         Li_surf = {l: z_sh[f"insp_{l}"] for l in LOBES}
         surf_src = "sh_L12_per_lobe"

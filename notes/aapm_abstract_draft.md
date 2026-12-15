@@ -17,11 +17,11 @@ Expiration and inspiration breath-hold CT pairs from DIR-Lab COPDgene (10 cases;
 
 ## Results
 
-Case 1: about 99,000 numbers describe 3.4 million body voxels. Median Dice was 0.987 for the skin contour, 0.945 for lung and lobe surfaces, 0.80 for ribs and 0.82 for vertebrae. Drawn back, the program reproduced the CT with R2 0.69 over the body (RMSE 219 HU). Vessel radius error on a phantom was at most 0.31 mm (earlier scale-based method: -1.08 to +0.58 mm); three touching 3 mm vessels were recovered as three tubes. One hinge angle per rib reduced the median rib centerline distance to the inspiration rib from 24.4 to 7.6 mm. Across 10 cases the lung volume ratio ranged from 1.25 to 2.06; predicting inspiration density from expiration density and J had a median error of 92.3 HU with no change, 28.1 HU with mass conservation and 22.4 HU with a fit on the other nine cases. At the pleura the lung slid a median 13.7 mm along the chest wall while normal motion agreed within 2.1 mm. A parameter model of lung motion (39 numbers for the boundary, smooth interior, sliding) gave a median landmark error of 15.3 mm, against 27.4 mm without registration and 1.3 mm for deformable registration. [All-case results.]
+Case 1: about 99,000 numbers describe 3.4 million body voxels. Median Dice was 0.987 for the skin contour, 0.945 for lung and lobe surfaces, 0.80 for ribs and 0.82 for vertebrae. Drawn back, the program reproduced the CT with R2 0.69 over the body (RMSE 219 HU). Vessel radius error on a phantom was at most 0.31 mm (earlier scale-based method: -1.08 to +0.58 mm); three touching 3 mm vessels were recovered as three tubes. One hinge angle per rib reduced the median rib centerline distance to the inspiration rib from 24.4 to 7.6 mm. Across 10 cases the lung volume ratio ranged from 1.25 to 2.06; predicting inspiration density from expiration density and J had a median error of 92.3 HU with no change, 28.1 HU with mass conservation and 22.4 HU with a fit on the other nine cases. At the pleura the lung slid a median 13.7 mm along the chest wall while normal motion agreed within 2.1 mm. Lung motion was computed from the programs alone, with no CT intensities and no registration field: each lobe as a linear-elastic body whose boundary slides onto the inhale lobe surface, and matched exhale and inhale vessel trees. Over the 10 COPDgene cases the median landmark error (median over cases of each case's median) was 22.8 mm without registration, 5.8 mm for the elastic per-lobe model, 3.7 mm with vessel-tree matching, and 1.5 mm for the GPU deformable registration. The elastic per-lobe model, unchanged, on the 10 DIR-Lab 4DCT cases (T50 to T00, tidal breathing) gave 2.3 mm against 6.8 mm without registration. [Intermediate phases; all-case program results.]
 
 ## Conclusion
 
-A thoracic CT can be written as a program of about 10^5 numbers that draws back to the scan and carries interpretable motion terms (rib hinges, lung expansion, pleural slip). The current parameter set does not reach registration accuracy; the diaphragm, a density-gradient term and viscous sliding are the next terms.
+A thoracic CT can be written as a program of about 10^5 numbers that draws back to the scan and carries interpretable motion terms (rib hinges, lung expansion, pleural slip). Registration through the program (lobe surfaces and vessel trees) comes within about 2 mm of deformable registration in median landmark error on COPDgene and within about 1 mm on 4DCT; the sliding targets are observed inhale surfaces, so predicting the inhale scan from the exhale scan with a few parameters, and the diaphragm, density-gradient and viscous terms it needs, are the next step.
 
 ## What each number came from
 
@@ -35,12 +35,13 @@ A thoracic CT can be written as a program of about 10^5 numbers that draws back 
 | 24.41 to 7.62 mm | results/copd_01_skeleton_hinge.json |
 | Volume ratios, density errors | results/density_vs_J.json (10 cases) |
 | Slip 13.74 mm, normal mismatch 2.1 mm | results/copd_01_pleura.json |
-| Landmark errors 27.38, 15.26, 1.26 mm | results/copd_01_motion_tre.json, results/copd_01_motion2.json |
+| Landmark errors 22.79, 5.77, 3.71, 1.52 mm (10 COPDgene cases) | results/fem_copd_NN.json, results/copd_NN_vessel_match.json |
+| 4DCT 6.77 to 2.28 mm (10 cases) | results/fem_d4_caseNN.json |
 
 ## Open before submitting
 
 - Programs, Dice and landmark errors for all 10 cases (now one case).
-- Whether the motion result reaches about 8 mm on most cases; if not, the abstract stays on the representation and the physical checks and states motion as feasibility.
+- Motion: the program-based registration is at 3.7 mm (COPDgene) and 2.3 mm (4DCT). Say plainly that the sliding targets are observed inhale surfaces. The prediction version (exhale plus a few parameters, learned correction: 4.8 mm leave-one-out) is weaker.
 - Novelty wording: SMPL-family fits to CT with bones and organs (BOSS, a 2026 digital twin), vessel-tree registration and 5DCT exist (notes/literature.md). The claim is the tissue layer (materials, density, expansion, slip) on a kinematic tree, scored on the same scans.
 - Figure with permission to show DIR-Lab images, or a figure from other data.
 - AAPM length limit, figure rules, co-author review.

@@ -516,7 +516,31 @@ S_t_learn = f"""<h2>Lung motion, all 10 COPDgene cases: observed drivers and a l
 <li><b>Oracle.</b> Projecting the held-out residual onto the first 1, 3 or 5 principal components of the training residuals gives {mo['oracle_1_components']}, {mo['oracle_3_components']} and {mo['oracle_5_components']} mm: a few blend shapes cannot reach registration accuracy with 9 training cases.</li>
 <li>Taking the boundary from the registration (right column) leaves 3 to 7.5 mm: the interior model and the boundary motion are both limiting. The registration itself: 1.3 mm median on case 1.</li></ul>"""
 
-S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_anim, S_t_recon, S_t_organ]
+
+import os as _os, numpy as _np
+llf = J("lung_learn_fem.json")
+def _vm(c):
+    f = f"{R}/copd_{c:02d}_vessel_match.json"; return J(f"copd_{c:02d}_vessel_match.json")["vessel_per_lobe_em_fem"]["median"] if _os.path.exists(f) else ""
+def _d4(c, k): return J(f"fem_d4_case{c:02d}.json")[k]["median"]
+rows_f = [row(c, J(f"fem_copd_{c:02d}.json")["no_registration"]["median"], J(f"fem_copd_{c:02d}.json")["per_lobe_fem_sliding"]["median"], llf["per_case"][str(c)]["mean_residual"]["median"], _vm(c), J(f"copd_{c:02d}_vessel_match.json")["gpu_registration"]["median"] if _os.path.exists(f"{R}/copd_{c:02d}_vessel_match.json") else "", _d4(c, "no_registration"), _d4(c, "per_lobe_fem_sliding")) for c in range(1, 11)]
+med = lambda xs: round(float(_np.median([x for x in xs if x != ""])), 2) if any(x != "" for x in xs) else ""
+all_none = [J(f"fem_copd_{c:02d}.json")["no_registration"]["median"] for c in range(1, 11)]
+all_fem = [J(f"fem_copd_{c:02d}.json")["per_lobe_fem_sliding"]["median"] for c in range(1, 11)]
+all_d4n = [_d4(c, "no_registration") for c in range(1, 11)]
+all_d4f = [_d4(c, "per_lobe_fem_sliding") for c in range(1, 11)]
+all_vm = [_vm(c) for c in range(1, 11)]
+tab_f = tab(["Case", "COPD: none", "COPD: FEM per lobe", "+ learned residual", "COPD: vessel matching", "COPD: registration", "4DCT: none", "4DCT: FEM per lobe"], rows_f + [row("median", med(all_none), med(all_fem), llf["median_over_cases_of_median_error_mm"]["mean_residual"], med(all_vm), "", med(all_d4n), med(all_d4f))])
+S_t_fem = f"""<h2>Lung motion, version 2: elastic per-lobe model, vessel matching, 4DCT</h2>
+{tab_f}
+
+<p>Median landmark error in mm, 300 landmarks per case. COPDgene: expiration to inspiration breath-hold. 4DCT: T50 (exhale) to T00 (inhale), tidal breathing.</p>
+<ul><li><b>FEM per lobe</b> (agy branch, merged): each lobe is a linear-elastic body (Poisson ratio 0.3); its boundary slides onto the observed inhale lobe surface, and lobes slide against each other. Inputs: the lobe masks of both scans; no CT intensities, no registration field.</li>
+<li><b>Learned residual</b>: the leave-one-out correction of slide earlier, now on the FEM base.</li>
+<li><b>Vessel matching</b>: exhale and inhale vessel tree programs matched per lobe (annealed EM with the same elastic model). Run on every COPDgene case; inhale trees for cases 2 to 10 were built today.</li>
+<li><b>4DCT</b>: the same FEM model with no change, T50 to T00. The motion is tidal (median unregistered error {med(all_d4n)} mm), and the model brings it to {med(all_d4f)} mm.</li>
+<li>Caveat: the sliding targets are observed inhale lobe surfaces (segmentations), so this registers two scans through their lobe surfaces and vessel trees; it does not predict inhale from exhale.</li></ul>"""
+
+S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
 S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]
