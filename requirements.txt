@@ -1,0 +1,12 @@
+numpy
+scipy
+SimpleITK
+scikit-image
+pandas
+matplotlib
+pillow
+trimesh
+shapely
+# optional, only for scripts/smplx_fit.py and smplx_fit2.py (model files from the SMPL-X site, not distributed here)
+smplx
+torch

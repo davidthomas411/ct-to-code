@@ -1,0 +1,9 @@
+# Derived from DIR-Lab CT: keep out of any public repository.
+results/
+*.nii.gz
+*.npy
+*.img
+models/
+scripts/local_config.py
+__pycache__/
+*.pyc

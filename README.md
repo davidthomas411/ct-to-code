@@ -1,0 +1,80 @@
+# ct-to-code
+
+Represent a patient's CT as a parametric program that a physics model can run. First target: the lung vessel tree as tubes, matched between expiration and inspiration breath-hold scans.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `scripts/vessel_program.py` | CT and lobe masks to a tube program, with scores |
+| `results/copd_01_exp_vessels.py` | Tube program of DIR-Lab COPDgene case 1, expiration (one `tube([[z, y, x, radius], ...])` line per segment, mm) |
+| `results/copd_01_exp_vessels.json` | Its scores |
+| `scripts/native.py`, `vesselness.py`, `native_tree.py` | Original 0.625 mm CT, multiscale tube filter, one rooted vessel tree per lung with parent links |
+| `scripts/tree.py` | Mask to rooted tube tree, sphere fill, rasterization |
+| `scripts/bone_program.py` | Ribs, vertebrae, sternum, shoulder girdle as tube trees plus spheres |
+| `scripts/show_ct.py`, `program_vs_ct.py`, `tree_vs_ct.py`, `bone_vs_ct.py`, `tree_score.py` | Figures and scores |
+| `scripts/hu_classes.py`, `representation_fig.py` | HU per TotalSegmentator structure; figure drawn from the program files |
+| `scripts/skeleton.py`, `skeleton_program.py` | Ribs with elliptic sections, vertebra ellipsoids, joints, hinge fit exhale to inhale |
+| `scripts/ventilation.py` | Jacobian and CT-density expansion of the lung from the registration field |
+| `scripts/bodymodel.py`, `body_fig.py`, `full_recon.py` | Body contour model; reconstruction floor over the whole field of view |
+| `scripts/make_deck.py` | Builds `results/ct_to_code_deck.html` (contains DIR-Lab images; do not redistribute) |
+| `notes/literature.md` | Prior work found on December 15, 2026 |
+| `CLAUDE.md` | Direction, rules, data paths, next steps |
+
+## Run
+
+```
+pip install -r requirements.txt
+D=/path/to/dibh-itv
+python scripts/vessel_program.py $D/data/copd_ds/copd_01_exp.nii.gz $D/seg_copd/copd_01_exp results/copd_01_exp_vessels
+```
+
+## Status (December 15, 2026)
+
+One scan run: DIR-Lab COPDgene case 1, expiration, on the 1.5 x 1.5 x 2 mm working grid. Run time 3 seconds on CPU.
+
+| Measure | Value |
+|---|---|
+| Lung volume | 4.13 L |
+| Vessel mask | 43,922 voxels (4.78% of the lung) |
+| Program | 4,548 tube segments, 40,772 numbers, 314 kB of text |
+| Total centerline length | 25.56 m |
+| Dice, rendered program against vessel mask | 0.597 |
+| Mask voxels inside the rendered tubes | 59.6% |
+| Mask voxel to nearest centerline | median 1.5 mm, 95th percentile 3.87 mm |
+
+Limits of this result:
+
+- The vessel mask is a threshold and was not checked by eye.
+- Most radii equal one voxel (1.5 mm) because of the working grid.
+- The segments carry no parent-child links, and junctions are split into short pieces.
+- Nothing has been matched between expiration and inspiration.
+
+## Update (December 15, 2026, later)
+
+- Vessel tree rebuilt from the original CT: one rooted tree per lung, 4,149 branches, 35.1 m. Radii are filter-scale estimates, not validated. See the deck.
+- Bone program for case 1 expiration: 46 bones, Dice 0.863 against the TotalSegmentator union.
+- Needs `matplotlib` and `pillow` in addition to `requirements.txt`.
+- Priorities set December 15, 2026: (1) the entire skeleton as one articulated tree (this chest scan covers 46 of 63 bone classes; the rest needs whole-body CT), (2) intensity and material properties per object from TotalSegmentator labels and HU. Case 1 expiration: one constant HU per structure explains R2 0.786 of body HU variance.
+
+## Update (December 15, 2026, evening)
+
+- Articulated rib cage and spine, case 1: 12,804 numbers, Dice 0.814; hinge fit exhale to inhale, one case, heuristic axes.
+- Lung expansion (J) from the registration field and from CT density, case 1: volume ratio 1.60 (masks) and 1.58 (field); the two J estimates correlate 0.57 and differ in mean (1.57 against 1.45).
+- Body contour program: Dice 0.968 with 345 numbers, 0.987 with 1,050. Reconstruction floor over the body: R2 0.54 to 0.75 with programs, 0.89 with the CT body mask in place of the contour.
+- The deck (28 slides) has a formal description and the layer status.
+- Ventilation run on all 10 cases (`scripts/ventilation.py`, `scripts/density_model.py`): volume ratios 1.25 to 2.06. Predicting inhale density from exhale density and J: median RMSE 92.3 HU with no change, 28.1 HU with mass conservation, 22.4 HU with a fit on the other nine cases. Pooled log-log slope -0.49 (noisy J flattens it). Case 2 is worse with mass conservation than with no change.
+- Lung surface programs (`scripts/lungsurface.py`): radial spherical harmonics per lobe and lung, median Dice 0.945 at degree 12 (172 numbers each), exhale; 0.954 inhale. Using them in the reconstruction floor lowers HU R2 from 0.887 to 0.825 (CT body mask as contour).
+- Hysteresis is not modeled (two breath-hold states). 5DCT papers read: Thomas 2014, Lauria 2025 (see `notes/literature.md`).
+- Pleural interface (`scripts/pleura.py`): lung-chest wall slip on case 1: median tangential slip 13.7 mm against nearest rib, normal mismatch 2.1 mm; 4.2% of the lung surface program's boundary voxels lie inside bone masks (clipping raises Dice 0.943 to 0.945).
+- `scripts/term_figures.py NAME` makes the step-by-step figures of how each term is built (`results/terms_*.png`); the deck has a section for them (slides 7 to 19).
+- `scripts/smplx_fit.py CASE PHASE MODEL_DIR OUT` fits SMPL-X (17 parameters) to the CT skin and compares it with the per-slice contour and a hybrid; needs `SMPLX_NEUTRAL.npz` from the SMPL-X site, `torch`, `smplx`, `shapely`.
+
+## Update (December 15, 2026, night)
+
+- Vessel radius fault fixed (`scripts/native_tree.py`, `scripts/radius_phantom.py`): radius from the image boundary (above -400 HU near a detection) plus half a voxel. Phantom: error at most 0.31 mm for radii 0.6 to 9 mm (old filter-scale method: -1.08 to +0.58 mm); three touching 3 mm vessels came out as three tubes (3.1 to 3.4 mm), not one 7.9 mm tube. Case 1 tree: 4,128 branches, 36.4 m, largest radius 4.2 mm (old: 11.3 mm).
+- Root branches that start at one point are now one tree (earlier versions dropped some).
+- Inhale vessel tree built (`results/copd_01_insp_tree.py`).
+- Motion model (`scripts/motion_model.py`, `motion_model2.py`): median landmark error 27.4 mm (none), about 14 to 15 mm for the parameter models, 1.3 mm (GPU registration); sliding boundaries help where the boundary is kinematic. `scripts/animate.py` writes `results/copd_01_motion.gif`.
+- Organ HU (`scripts/organ_hu.py`): solid organs vary by noise and texture, not trend; a blur in rendering raises whole-body R2 by 0.02 to 0.06.
+- SMPL-X first fit (`scripts/smplx_fit.py`, models in `models/smplx`, gitignored): poor optimum; not a fair comparison yet.
