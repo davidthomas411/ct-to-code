@@ -540,7 +540,24 @@ S_t_fem = f"""<h2>Lung motion, version 2: elastic per-lobe model, vessel matchin
 <li><b>4DCT</b>: the same FEM model with no change, T50 to T00. The motion is tidal (median unregistered error {med(all_d4n)} mm), and the model brings it to {med(all_d4f)} mm.</li>
 <li>Caveat: the sliding targets are observed inhale lobe surfaces (segmentations), so this registers two scans through their lobe surfaces and vessel trees; it does not predict inhale from exhale.</li></ul>"""
 
-S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_anim, S_t_recon, S_t_organ]
+
+lp = J("lung_predict_fem.json")["median_over_cases"]; lpd = J("lung_predict.json")
+S_t_pred = f"""<h2>Predicting the inhale motion from the exhale scan and a few numbers</h2>
+{tab(["Observed numbers", "COPDgene: trained on COPDgene", "4DCT: trained on 4DCT", "4DCT: trained on COPDgene", "COPDgene: trained on 4DCT"], [
+    row("none (no registration)", lp['copd']['none'], lp['d4']['none'], lp['d4']['none'], lp['copd']['none']),
+    row("lung volume ratio (1 number)", lp['copd']['same_dataset|A'], lp['d4']['same_dataset|A'], lp['d4']['other_dataset|A'], lp['copd']['other_dataset|A']),
+    row("volume ratio, liver shift, sternum shift (3 numbers)", lp['copd']['same_dataset|B'], lp['d4']['same_dataset|B'], lp['d4']['other_dataset|B'], lp['copd']['other_dataset|B']),
+    row("liver shift, sternum shift (2 numbers)", lp['copd']['same_dataset|C'], lp['d4']['same_dataset|C'], lp['d4']['other_dataset|C'], lp['copd']['other_dataset|C'])])}
+<p>Median over cases of the median landmark error, mm; each case is held out of training (leave one out).</p>
+<ul><li><b>Model.</b> Each lung is mapped to a unit ball by its own exhale surface program; a displacement field is stored on 600 directions x 7 radii per lung. The field is a per-node ridge regression on the observed numbers, learned from the other cases (targets: the per-lobe FEM fields). Nothing from the inhale lung surface or the inhale vessel tree is used.</li>
+<li>One number, the lung volume change, halves the error in both regimes: COPDgene {lp['copd']['none']} to {lp['copd']['same_dataset|A']} mm, 4DCT {lp['d4']['none']} to {lp['d4']['same_dataset|A']} mm. With the observed inhale lobe surfaces the elastic model reaches 5.8 and 2.3 mm.</li>
+<li>Adding the liver and sternum shifts does not help ({lp['copd']['same_dataset|B']} and {lp['d4']['same_dataset|B']} mm): with 9 training cases the extra regressors add noise.</li>
+<li>A model trained on one breathing regime does not carry to the other (4DCT from COPDgene {lp['d4']['other_dataset|A']} mm, against {lp['d4']['none']} unregistered), and training on both regimes at once gives {lp['d4']['both_datasets|A']} mm on 4DCT and {lp['copd']['both_datasets|A']} mm on COPDgene.</li>
+<li>With the registration field as training target (COPDgene only) the volume-only model gives {lpd['median_over_cases_copd_loo']['atlas_A']} mm.</li>
+<li>Imposing only the predicted normal motion on an elastic lung (sliding) did not beat using the predicted field directly ({lpd['median_over_cases_copd_loo']['atlas_A_fem']} mm on COPDgene).</li>
+<li>Reading: the average shape of the motion is predictable from one number; the remaining error is patient-specific (regional ventilation, diaphragm motion) and needs more observed numbers or more training cases.</li></ul>"""
+
+S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
 S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]
