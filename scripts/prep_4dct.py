@@ -1,6 +1,6 @@
 """Convert DIR-Lab 4DCT phases to NIfTI on the 1.5 x 1.5 x 2 mm working grid used for COPDgene (HU, slice 0 inferior, patient left at +x, anterior at small y, origin 0).
 
-Usage: python scripts/prep_4dct.py OUT_DIR [phases]      e.g. python scripts/prep_4dct.py C:/Users/david/Documents/Thomas-lab/ts4d/ct 0 50
+Usage: python scripts/prep_4dct.py OUT_DIR [phases]      e.g. python scripts/prep_4dct.py /path/to/ts4d/ct 0 50
 Raw values are HU + 1000 (clipped at 0). The raw z index 0 is the superior end (trachea visible in the first slices), so z is flipped.
 Landmark conversion to the same millimeter frame: x = (x_idx - 1) s, y = (y_idx - 1) s, z = (nz - z_idx) 2.5, as for COPDgene.
 """
