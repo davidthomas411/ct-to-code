@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CT-to-Code — 3D/4D DIR-Lab 4DCT Interactive Viewer</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel2: #1e222b;
+      --border: #2b303c;
+      --text: #e8ecf2;
+      --muted: #939db0;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--text);
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .wrap { max-width: 1520px; margin: 0 auto; padding: 12px 16px 24px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .sub { color: var(--muted); font-size: 12px; }
+
+    /* Case strip */
+    .case-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center;
+    }
+    .case-btn {
+      background: var(--panel); border: 1px solid var(--border); color: var(--text);
+      padding: 5px 10px; border-radius: 7px; cursor: pointer; font-size: 12px;
+      display: flex; align-items: center; gap: 6px; transition: 0.12s;
+    }
+    .case-btn:hover:not(:disabled) { border-color: var(--accent); }
+    .case-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .case-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .case-btn .tag { font-family: ui-monospace, monospace; font-size: 11px; opacity: 0.85; }
+
+    /* Controls bar */
+    .controls {
+      margin-top: 10px; padding: 10px 12px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    }
+    .ctrl-group { display: flex; align-items: center; gap: 6px; }
+    .ctrl-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .seg button {
+      background: var(--panel2); border: 0; border-right: 1px solid var(--border);
+      color: var(--muted); padding: 5px 10px; cursor: pointer; font-size: 12px; font-weight: 500;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--accent); color: #fff; }
+    .btn {
+      background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+      padding: 5px 10px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .btn.playing { background: var(--green); border-color: var(--green); color: #08120a; }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+    /* Main viewport */
+    .grid-3 {
+      margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+    }
+    .grid-2 {
+      margin-top: 12px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px;
+    }
+    @media (max-width: 1080px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .card-title { font-weight: 700; font-size: 13px; }
+    .card-sub { color: var(--muted); font-size: 11px; }
+
+    .canvas-box {
+      position: relative; width: 100%; aspect-ratio: 1 / 1;
+      background: #000; border-radius: 8px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      user-select: none;
+    }
+    .canvas-box.light-bg { background: #fbfcfe; border: 1px solid var(--border); }
+    canvas { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: auto; }
+
+    /* Swipe curtain */
+    .swipe-line {
+      position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan);
+      pointer-events: none; box-shadow: 0 0 8px rgba(6,182,212,0.8);
+    }
+    .swipe-handle {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      background: var(--cyan); color: #05161a; font-weight: 700; font-size: 11px;
+      padding: 4px 8px; border-radius: 999px; cursor: ew-resize; box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    .swipe-label {
+      position: absolute; top: 8px; padding: 3px 8px; border-radius: 5px;
+      background: rgba(15,17,21,0.78); font-size: 11px; font-weight: 600; pointer-events: none;
+    }
+    .swipe-label.left { left: 8px; color: #fff; }
+    .swipe-label.right { right: 8px; color: var(--cyan); }
+
+    /* Build steps bar */
+    .steps-bar { display: flex; flex-wrap: wrap; gap: 4px; }
+    .step-pill {
+      flex: 1; min-width: 72px; text-align: center;
+      background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+      padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 600;
+    }
+    .step-pill.on { background: #1e3a5f; border-color: var(--accent); color: #dbeafe; }
+    .step-pill.cur { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .code-box {
+      background: #0b0d12; border: 1px solid var(--border); border-radius: 7px;
+      padding: 8px 10px; font-family: ui-monospace, monospace; font-size: 11px;
+      color: #cbd5e1; line-height: 1.45; overflow-x: auto; white-space: pre;
+    }
+    .code-hi { color: #38bdf8; font-weight: 600; }
+    .code-dim { color: #64748b; }
+
+    /* Bottom summary + tidal volume curve */
+    .bottom {
+      margin-top: 12px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px;
+    }
+    @media (max-width: 900px) { .bottom { grid-template-columns: 1fr; } }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi {
+      background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    }
+    .kpi .k { font-size: 11px; color: var(--muted); }
+    .kpi .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+    .kpi .s { font-size: 11px; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: -1px; }
+    .status-banner {
+      padding: 20px; text-align: center; color: var(--muted); background: var(--panel);
+      border: 1px dashed var(--border); border-radius: 10px; margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>CT-to-Code — Interactive 3D / 4D DIR-Lab Viewer</h1>
+      <div class="sub">Scroll wheel on any slice to scrub 3D • Play 4D breathing cycle (T00–T90) • Step through how the code builds the CT • Local only</div>
+    </div>
+    <div id="load-status" class="mono sub">Loading cases...</div>
+  </header>
+
+  <div id="case-strip" class="case-strip"></div>
+
+  <div class="controls">
+    <div class="ctrl-group">
+      <span class="ctrl-label">View</span>
+      <div class="seg" id="plane-seg">
+        <button data-plane="axial" class="active">Axial</button>
+        <button data-plane="coronal">Coronal</button>
+        <button data-plane="sagittal">Sagittal</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Compare</span>
+      <div class="seg" id="mode-seg">
+        <button data-mode="3up" class="active">3-Up (Real | How | Code)</button>
+        <button data-mode="swipe">Swipe Slider (Real ↔ Code)</button>
+        <button data-mode="resid">Residual (CT − Code)</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">4D Phase</span>
+      <button id="play-btn" class="btn">▶ Play</button>
+      <input id="phase-slider" type="range" min="0" max="9" value="0" style="width:110px" />
+      <span id="phase-readout" class="mono" style="width:32px;font-weight:700;color:var(--cyan)">T00</span>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Slice</span>
+      <input id="slice-slider" type="range" min="0" max="93" value="47" style="width:130px" />
+      <span id="slice-readout" class="mono" style="width:76px">47 / 93</span>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Window</span>
+      <div class="seg" id="win-seg">
+        <button data-win="lung" class="active">Lung</button>
+        <button data-win="soft">Body</button>
+        <button data-win="bone">Bone</button>
+      </div>
+    </div>
+
+    <label class="ctrl-group" style="cursor:pointer;font-size:12px">
+      <input id="seg-toggle" type="checkbox" checked /> Real Lung/Lobes
+    </label>
+
+    <label class="ctrl-group" style="cursor:pointer;font-size:12px">
+      <input id="lm-toggle" type="checkbox" checked /> 300 Landmarks
+    </label>
+
+    <label class="ctrl-group" style="cursor:pointer;font-size:12px">
+      <input id="exp-toggle" type="checkbox" checked /> Expansion J Grid
+    </label>
+  </div>
+
+  <!-- Main Display Area -->
+  <div id="main-area"></div>
+
+  <!-- Bottom 4D Volume + Metrics -->
+  <div class="bottom">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Case Scorecard (Verified on Real Data)</span>
+        <span id="prog-ratio" class="mono card-sub"></span>
+      </div>
+      <div id="kpi-grid" class="kpi-grid"></div>
+      <div id="live-code" class="code-box"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">10-Phase Tidal Volume Curve V(t)</span>
+        <span id="vol-readout" class="mono card-sub">Click any phase to jump</span>
+      </div>
+      <div id="vol-svg" style="width:100%;height:145px"></div>
+      <div class="legend">
+        <span><span class="dot" style="background:#333"></span>Skin contour</span>
+        <span><span class="dot" style="background:#d97706"></span>Bones</span>
+        <span><span class="dot" style="background:#1d4ed8"></span>Lungs (current)</span>
+        <span><span class="dot" style="background:#ef4444"></span>T00 ghost</span>
+        <span><span class="dot" style="background:#16a34a"></span>Vessel tree</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STATE = {
+  caseNum: null,
+  plane: "coronal",     // coronal is immediately intuitive for breathing!
+  mode: "3up",          // 3up | swipe | resid
+  phase: 0,             // 0..9 (T00..T90)
+  slice: 96,
+  win: "lung",
+  showSeg: true,
+  showLM: true,
+  showExp: true,
+  buildStep: 5,         // 1..5 in "How the Code Works"
+  swipeFrac: 0.5,
+  playing: false,
+  playTimer: null,
+  buildTimer: null,
+  meta: null,
+  vols: null,           // { real, code, lung, bone, skin } Uint8Array
+  cache: {},
+  casesList: []
+};
+
+const WINDOWS = {
+  lung: { lo: -1024, hi: 200 },
+  soft: { lo: -350,  hi: 350 },
+  bone: { lo: -200,  hi: 600 }
+};
+
+async function refreshCases(autoPick=false) {
+  const r = await fetch("/api/cases");
+  const d = await r.json();
+  STATE.casesList = d.cases;
+  const readyCount = d.cases.filter(x => x.ready).length;
+  document.getElementById("load-status").textContent = `${readyCount} / 10 cases ready`;
+  const strip = document.getElementById("case-strip");
+  strip.innerHTML = d.cases.map(c => `
+    <button class="case-btn ${STATE.caseNum === c.case ? 'active' : ''}" data-c="${c.case}" ${c.ready ? '' : 'disabled'}>
+      <span>Case ${c.case}</span>
+      <span class="tag">${c.ready ? `${c.tre_ves.toFixed(2)}mm • R² ${c.r2.toFixed(2)}` : 'building…'}</span>
+    </button>
+  `).join("");
+  strip.querySelectorAll(".case-btn").forEach(b => {
+    b.onclick = () => selectCase(parseInt(b.dataset.c));
+  });
+  if (autoPick && STATE.caseNum === null) {
+    const first = d.cases.find(x => x.ready);
+    if (first) selectCase(first.case);
+  } else if (STATE.caseNum !== null) {
+    const cur = d.cases.find(x => x.case === STATE.caseNum);
+    if (cur && cur.ready && STATE.cache[STATE.caseNum] && STATE.cache[STATE.caseNum].mtime !== cur.mtime) {
+      delete STATE.cache[STATE.caseNum];
+      selectCase(STATE.caseNum);
+    }
+  }
+}
+
+async function selectCase(c) {
+  STATE.caseNum = c;
+  refreshCases(false);
+  if (STATE.cache[c]) {
+    STATE.meta = STATE.cache[c].meta;
+    STATE.vols = STATE.cache[c].vols;
+    onCaseLoaded();
+    return;
+  }
+  document.getElementById("main-area").innerHTML = `<div class="status-banner">Loading Case ${c} 4D volumes (10 phases)…</div>`;
+  const [meta, realB, codeB, lungB, boneB, skinB, rsegResp] = await Promise.all([
+    fetch(`/api/case/${c}/meta`).then(r => r.json()),
+    fetch(`/api/case/${c}/vol/real`).then(r => r.arrayBuffer()),
+    fetch(`/api/case/${c}/vol/code`).then(r => r.arrayBuffer()),
+    fetch(`/api/case/${c}/vol/lung`).then(r => r.arrayBuffer()),
+    fetch(`/api/case/${c}/vol/bone`).then(r => r.arrayBuffer()),
+    fetch(`/api/case/${c}/vol/skin`).then(r => r.arrayBuffer()),
+    fetch(`/api/case/${c}/realseg`),
+  ]);
+  const segSources = JSON.parse(rsegResp.headers.get("X-Seg-Sources") || "[]");
+  const rsegB = await rsegResp.arrayBuffer();
+  const vols = {
+    real: new Uint8Array(realB),
+    code: new Uint8Array(codeB),
+    lung: new Uint8Array(lungB),
+    bone: new Uint8Array(boneB),
+    skin: new Uint8Array(skinB),
+    realseg: new Uint8Array(rsegB),
+    segSources: segSources,
+  };
+  const curInfo = STATE.casesList.find(x => x.case === c);
+  STATE.cache[c] = { meta, vols, mtime: curInfo ? curInfo.mtime : 0 };
+  STATE.meta = meta;
+  STATE.vols = vols;
+  onCaseLoaded();
+}
+
+function getSliceMax() {
+  const [nz, ny, nx] = STATE.meta.shape_view;
+  if (STATE.plane === "axial") return nz - 1;
+  if (STATE.plane === "coronal") return ny - 1;
+  return nx - 1;
+}
+
+function onCaseLoaded() {
+  const smax = getSliceMax();
+  STATE.slice = Math.floor(smax / 2);
+  const sl = document.getElementById("slice-slider");
+  sl.max = smax; sl.value = STATE.slice;
+  // Sync plane buttons
+  document.querySelectorAll("#plane-seg button").forEach(b => b.classList.toggle("active", b.dataset.plane === STATE.plane));
+  buildLayout();
+  renderAll();
+}
+
+function buildLayout() {
+  const area = document.getElementById("main-area");
+  if (!STATE.meta) return;
+
+  if (STATE.mode === "3up") {
+    area.innerHTML = `
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">1. Real 4DCT</span>
+            <span id="real-meta" class="mono card-sub"></span>
+          </div>
+          <div class="canvas-box" id="box-real"><canvas id="cv-real"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">2. How the Code Works (Step-by-Step)</span>
+            <button id="anim-build-btn" class="btn" style="padding:2px 8px;font-size:11px">▶ Build</button>
+          </div>
+          <div class="steps-bar" id="steps-bar">
+            <button class="step-pill" data-s="1">1. Skin</button>
+            <button class="step-pill" data-s="2">2. +Bones</button>
+            <button class="step-pill" data-s="3">3. +Lungs</button>
+            <button class="step-pill" data-s="4">4. +Vessels</button>
+            <button class="step-pill" data-s="5">5. +HU/4D</button>
+          </div>
+          <div class="canvas-box light-bg" id="box-how"><canvas id="cv-how"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">3. Code Image (Rendered to CT)</span>
+            <span id="code-meta" class="mono card-sub"></span>
+          </div>
+          <div class="canvas-box" id="box-code"><canvas id="cv-code"></canvas></div>
+        </div>
+      </div>
+    `;
+    bindStepButtons();
+    bindWheel(["box-real", "box-how", "box-code"]);
+  } else if (STATE.mode === "swipe") {
+    area.innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Interactive Swipe: Drag Curtain (Real 4DCT ↔ Code Image)</span>
+            <span id="swipe-meta" class="mono card-sub"></span>
+          </div>
+          <div class="canvas-box" id="box-swipe" style="cursor:ew-resize">
+            <canvas id="cv-swipe"></canvas>
+            <div class="swipe-label left">Real 4DCT</div>
+            <div class="swipe-label right">Code Image</div>
+            <div id="swipe-line" class="swipe-line" style="left:50%"></div>
+            <div id="swipe-handle" class="swipe-handle" style="left:50%">◄ ►</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">How the Code Builds This Slice</span>
+            <button id="anim-build-btn" class="btn" style="padding:2px 8px;font-size:11px">▶ Build</button>
+          </div>
+          <div class="steps-bar" id="steps-bar">
+            <button class="step-pill" data-s="1">1. Skin</button>
+            <button class="step-pill" data-s="2">2. +Bones</button>
+            <button class="step-pill" data-s="3">3. +Lungs</button>
+            <button class="step-pill" data-s="4">4. +Vessels</button>
+            <button class="step-pill" data-s="5">5. +HU/4D</button>
+          </div>
+          <div class="canvas-box light-bg" id="box-how"><canvas id="cv-how"></canvas></div>
+        </div>
+      </div>
+    `;
+    bindStepButtons();
+    bindSwipe();
+    bindWheel(["box-swipe", "box-how"]);
+  } else {
+    area.innerHTML = `
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-head"><span class="card-title">1. Real 4DCT</span><span id="real-meta" class="mono card-sub"></span></div>
+          <div class="canvas-box" id="box-real"><canvas id="cv-real"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="card-title">2. Code Image (Rendered)</span><span id="code-meta" class="mono card-sub"></span></div>
+          <div class="canvas-box" id="box-code"><canvas id="cv-code"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="card-title">3. Residual: Real − Code (±300 HU)</span><span id="resid-meta" class="mono card-sub">Blue=Code brighter | Red=CT brighter</span></div>
+          <div class="canvas-box" id="box-resid"><canvas id="cv-resid"></canvas></div>
+        </div>
+      </div>
+    `;
+    bindWheel(["box-real", "box-code", "box-resid"]);
+  }
+}
+
+function bindStepButtons() {
+  const bar = document.getElementById("steps-bar");
+  if (!bar) return;
+  bar.querySelectorAll(".step-pill").forEach(btn => {
+    btn.onclick = () => {
+      STATE.buildStep = parseInt(btn.dataset.s);
+      renderAll();
+    };
+  });
+  const ab = document.getElementById("anim-build-btn");
+  if (ab) ab.onclick = () => {
+    if (STATE.buildTimer) { clearInterval(STATE.buildTimer); STATE.buildTimer = null; ab.textContent = "▶ Build"; return; }
+    STATE.buildStep = 1; renderAll(); ab.textContent = "■ Stop";
+    STATE.buildTimer = setInterval(() => {
+      STATE.buildStep = STATE.buildStep < 5 ? STATE.buildStep + 1 : 1;
+      renderAll();
+    }, 900);
+  };
+}
+
+function bindWheel(ids) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("wheel", e => {
+      e.preventDefault();
+      const step = e.deltaY > 0 ? 1 : -1;
+      const smax = getSliceMax();
+      STATE.slice = Math.max(0, Math.min(smax, STATE.slice + step));
+      document.getElementById("slice-slider").value = STATE.slice;
+      renderAll();
+    }, { passive: false });
+  });
+}
+
+function bindSwipe() {
+  const box = document.getElementById("box-swipe");
+  if (!box) return;
+  let dragging = false;
+  const upd = e => {
+    const rect = box.getBoundingClientRect();
+    STATE.swipeFrac = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+    document.getElementById("swipe-line").style.left = (STATE.swipeFrac * 100) + "%";
+    document.getElementById("swipe-handle").style.left = (STATE.swipeFrac * 100) + "%";
+    renderAll();
+  };
+  box.addEventListener("pointerdown", e => { dragging = true; box.setPointerCapture(e.pointerId); upd(e); });
+  box.addEventListener("pointermove", e => { if (dragging) upd(e); });
+  box.addEventListener("pointerup", () => { dragging = false; });
+}
+
+// Extract a 2D slice (rows=H, cols=W) from flat 4D Uint8Array (10, nz, ny, nx)
+function extractSlice(arr, phase, plane, idx) {
+  const [nz, ny, nx] = STATE.meta.shape_view;
+  const base = phase * nz * ny * nx;
+  let H, W;
+  if (plane === "axial") {
+    H = ny; W = nx;
+    const out = new Uint8Array(H * W);
+    const off = base + idx * ny * nx;
+    out.set(arr.subarray(off, off + H * W));
+    return { data: out, H, W };
+  } else if (plane === "coronal") {
+    H = nz; W = nx;
+    const out = new Uint8Array(H * W);
+    for (let z = 0; z < nz; z++) {
+      const src = base + (z * ny + idx) * nx;
+      out.set(arr.subarray(src, src + nx), z * W);
+    }
+    return { data: out, H, W };
+  } else {
+    H = nz; W = ny;
+    const out = new Uint8Array(H * W);
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        out[z * W + y] = arr[base + (z * ny + y) * nx + idx];
+      }
+    }
+    return { data: out, H, W };
+  }
+}
+
+function uint8ToHU(u) {
+  const [lo, hi] = STATE.meta.hu_range;
+  return lo + (u / 255.0) * (hi - lo);
+}
+
+function windowGray(u) {
+  const hu = uint8ToHU(u);
+  const w = WINDOWS[STATE.win];
+  return Math.max(0, Math.min(255, Math.round((hu - w.lo) / (w.hi - w.lo) * 255)));
+}
+
+function getDisplayAspect() {
+  const [sz, sy, sx] = STATE.meta.spacing_view_zyx;
+  const [nz, ny, nx] = STATE.meta.shape_view;
+  if (STATE.plane === "axial") return { physW: nx * sx, physH: ny * sy };
+  if (STATE.plane === "coronal") return { physW: nx * sx, physH: nz * sz };
+  return { physW: ny * sy, physH: nz * sz };
+}
+
+// Lobe colors: 1=LUL(sky), 2=LLL(cyan), 3=RUL(emerald), 4=RML(amber), 5=RLL(violet), 6=L-nat(cyan), 7=R-nat(emerald)
+const LOBE_COLORS = [
+  null,
+  [56, 189, 248],
+  [6, 182, 212],
+  [52, 211, 153],
+  [251, 191, 36],
+  [167, 139, 250],
+  [6, 182, 212],
+  [52, 211, 153],
+];
+
+function drawGrayToCanvas(canvas, sliceObj, whichPanel="real") {
+  const { physW, physH } = getDisplayAspect();
+  const scale = 512 / Math.max(physW, physH);
+  const cw = Math.round(physW * scale), ch = Math.round(physH * scale);
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+
+  const tmp = document.createElement("canvas");
+  tmp.width = sliceObj.W; tmp.height = sliceObj.H;
+  const tctx = tmp.getContext("2d");
+  const img = tctx.createImageData(sliceObj.W, sliceObj.H);
+  const d = sliceObj.data;
+  for (let i = 0; i < d.length; i++) {
+    const g = windowGray(d[i]);
+    const o = i * 4;
+    img.data[o] = g; img.data[o+1] = g; img.data[o+2] = g; img.data[o+3] = 255;
+  }
+
+  // Overlay Lung / Lobe segmentation contours directly into the slice pixels for razor-sharp alignment!
+  if (STATE.showSeg) {
+    if (whichPanel === "real" && STATE.vols.realseg) {
+      const segSl = extractSlice(STATE.vols.realseg, STATE.phase, STATE.plane, STATE.slice);
+      const sd = segSl.data, W = segSl.W, H = segSl.H;
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          const v = sd[i];
+          if (!v) continue;
+          // Boundary or inter-lobar fissure (neighbor has a different label!)
+          if (sd[i-1] !== v || sd[i+1] !== v || sd[i-W] !== v || sd[i+W] !== v) {
+            const c = LOBE_COLORS[v] || [6, 182, 212];
+            const o = i * 4;
+            img.data[o] = c[0]; img.data[o+1] = c[1]; img.data[o+2] = c[2]; img.data[o+3] = 255;
+          }
+        }
+      }
+    } else if (whichPanel === "code") {
+      const cSeg = extractSlice(STATE.vols.lung, STATE.phase, STATE.plane, STATE.slice);
+      const bnd = boundaryPixels(cSeg.data, cSeg.H, cSeg.W);
+      for (let i = 0; i < bnd.length; i++) {
+        if (bnd[i]) {
+          const o = i * 4;
+          img.data[o] = 56; img.data[o+1] = 189; img.data[o+2] = 248; img.data[o+3] = 255;
+        }
+      }
+    }
+  }
+
+  tctx.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(tmp, 0, 0, cw, ch);
+
+  if (STATE.showLM) drawLandmarksOnCanvas(ctx, cw, ch, physW, physH, whichPanel);
+}
+
+function drawLandmarksOnCanvas(ctx, cw, ch, physW, physH, whichPanel="real") {
+  const lm = STATE.meta.landmarks_300;
+  const [sz, sy, sx] = STATE.meta.spacing_view_zyx;
+  const frac = STATE.meta.phase_fracs[STATE.phase];
+  const slab = STATE.plane === "axial" ? 6.0 : 18.0;
+  const sliceMM = STATE.slice * (STATE.plane === "axial" ? sz : STATE.plane === "coronal" ? sy : sx);
+
+  const proj = pt => {
+    if (STATE.plane === "axial") return [pt[2] / physW * cw, pt[1] / physH * ch, pt[0]];
+    if (STATE.plane === "coronal") return [pt[2] / physW * cw, pt[0] / physH * ch, pt[1]];
+    return [pt[1] / physW * cw, pt[0] / physH * ch, pt[2]];
+  };
+
+  for (let i = 0; i < lm.p0.length; i++) {
+    const p0 = lm.p0[i], p5 = lm.p5[i], pr = lm.pred[i];
+    // Real landmark position vs Model-predicted landmark position at current phase
+    const trueCur = [p0[0] + frac*(p5[0]-p0[0]), p0[1] + frac*(p5[1]-p0[1]), p0[2] + frac*(p5[2]-p0[2])];
+    const predCur = [p0[0] + frac*(pr[0]-p0[0]), p0[1] + frac*(pr[1]-p0[1]), p0[2] + frac*(pr[2]-p0[2])];
+
+    const pt = whichPanel === "code" ? predCur : trueCur;
+    const [px, py, coordN] = proj(pt);
+    if (Math.abs(coordN - sliceMM) > slab) continue;
+
+    const e = lm.err[i];
+    const col = e < 1.5 ? "#22c55e" : (e < 3.0 ? "#f59e0b" : "#ef4444");
+
+    // On Code Image when phase > 0, draw a thin residual line to the true landmark position so error is visible directly!
+    if (whichPanel === "code" && frac > 0.05) {
+      const [tx, ty] = proj(trueCur);
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    }
+
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(px, py, 3.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.lineWidth = 0.8; ctx.stroke();
+  }
+}
+
+function drawResidualToCanvas(canvas, realSl, codeSl) {
+  const { physW, physH } = getDisplayAspect();
+  const scale = 512 / Math.max(physW, physH);
+  const cw = Math.round(physW * scale), ch = Math.round(physH * scale);
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+
+  const tmp = document.createElement("canvas");
+  tmp.width = realSl.W; tmp.height = realSl.H;
+  const tctx = tmp.getContext("2d");
+  const img = tctx.createImageData(realSl.W, realSl.H);
+  const rd = realSl.data, cd = codeSl.data;
+  const skinSl = extractSlice(STATE.vols.skin, STATE.phase, STATE.plane, STATE.slice).data;
+  let sse = 0, cnt = 0;
+  for (let i = 0; i < rd.length; i++) {
+    const diff = uint8ToHU(rd[i]) - uint8ToHU(cd[i]);
+    if (skinSl[i]) { sse += diff * diff; cnt++; }
+    const t = Math.max(-1, Math.min(1, diff / 300.0));
+    let r, g, b;
+    if (t >= 0) { r = 245; g = Math.round(245 * (1 - t)); b = Math.round(245 * (1 - t)); }
+    else { const k = -t; r = Math.round(245 * (1 - k)); g = Math.round(245 * (1 - k)); b = 245; }
+    const o = i * 4;
+    img.data[o] = r; img.data[o+1] = g; img.data[o+2] = b; img.data[o+3] = 255;
+  }
+  tctx.putImageData(img, 0, 0);
+  ctx.drawImage(tmp, 0, 0, cw, ch);
+  const rm = document.getElementById("resid-meta");
+  if (rm && cnt) rm.textContent = `Slice RMSE: ${Math.sqrt(sse / cnt).toFixed(0)} HU`;
+}
+
+function drawSwipeCanvas(canvas, realSl, codeSl) {
+  const { physW, physH } = getDisplayAspect();
+  const scale = 560 / Math.max(physW, physH);
+  const cw = Math.round(physW * scale), ch = Math.round(physH * scale);
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+
+  const cR = document.createElement("canvas"); drawGrayToCanvas(cR, realSl, "real");
+  const cC = document.createElement("canvas"); drawGrayToCanvas(cC, codeSl, "code");
+  const splitX = Math.round(STATE.swipeFrac * cw);
+
+  ctx.drawImage(cR, 0, 0, cw, ch);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(splitX, 0, cw - splitX, ch); ctx.clip();
+  ctx.drawImage(cC, 0, 0, cw, ch);
+  ctx.restore();
+}
+
+// Helper: find boundary pixels of a binary 2D slice
+function boundaryPixels(mask, H, W) {
+  const out = new Uint8Array(H * W);
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (mask[i] && (!mask[i-1] || !mask[i+1] || !mask[i-W] || !mask[i+W])) out[i] = 1;
+    }
+  }
+  return out;
+}
+
+function drawHowCodeWorks(canvas) {
+  const { physW, physH } = getDisplayAspect();
+  const scale = 512 / Math.max(physW, physH);
+  const cw = Math.round(physW * scale), ch = Math.round(physH * scale);
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+
+  // Clean crisp engineering blueprint background
+  ctx.fillStyle = "#fbfcfe";
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Subtle mm coordinate grid (every 40 mm)
+  ctx.strokeStyle = "#e8edf5"; ctx.lineWidth = 1;
+  for (let mm = 40; mm < physW; mm += 40) {
+    const x = mm / physW * cw; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
+  }
+  for (let mm = 40; mm < physH; mm += 40) {
+    const y = mm / physH * ch; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+  }
+
+  const step = STATE.buildStep;
+  const skinSl = extractSlice(STATE.vols.skin, STATE.phase, STATE.plane, STATE.slice);
+  const boneSl = extractSlice(STATE.vols.bone, STATE.phase, STATE.plane, STATE.slice);
+  const lungSl = extractSlice(STATE.vols.lung, STATE.phase, STATE.plane, STATE.slice);
+  const lung0Sl = extractSlice(STATE.vols.lung, 0, STATE.plane, STATE.slice);
+  const H = skinSl.H, W = skinSl.W;
+
+  // Raster overlay helper for crisp contours + fills
+  const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = H;
+  const tctx = tmp.getContext("2d");
+  const img = tctx.createImageData(W, H);
+
+  const skinB = boundaryPixels(skinSl.data, H, W);
+  const lungB = boundaryPixels(lungSl.data, H, W);
+  const lung0B = boundaryPixels(lung0Sl.data, H, W);
+
+  for (let i = 0; i < H * W; i++) {
+    let r = 0, g = 0, b = 0, a = 0;
+    // Step 5: subtle material HU tint fill
+    if (step >= 5 && skinSl.data[i]) { r = 226; g = 232; b = 240; a = 155; }
+    if (step >= 3 && lungSl.data[i]) { r = 219; g = 234; b = 254; a = step >= 5 ? 210 : 120; }
+    // Step 2: Bones (warm amber)
+    if (step >= 2 && boneSl.data[i]) { r = 217; g = 119; b = 6; a = 225; }
+    // Step 3: T00 ghost lung outline (dashed effect via parity)
+    if (step >= 3 && STATE.phase > 0 && lung0B[i] && ((i % 3) !== 0)) { r = 239; g = 68; b = 68; a = 190; }
+    // Step 3: Current phase lung SH contour (deep navy)
+    if (step >= 3 && lungB[i]) { r = 30; g = 64; b = 175; a = 255; }
+    // Step 1: Closed skin contour (charcoal)
+    if (step >= 1 && skinB[i]) { r = 30; g = 41; b = 59; a = 255; }
+
+    const o = i * 4;
+    img.data[o] = r; img.data[o+1] = g; img.data[o+2] = b; img.data[o+3] = a;
+  }
+  tctx.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tmp, 0, 0, cw, ch);
+  ctx.imageSmoothingEnabled = true;
+
+  // Step 5: Deforming Lagrangian Tissue / Expansion Grid (visualizes true parenchymal compression/expansion J vs rigid translation!)
+  if (step >= 5 && STATE.showExp) {
+    const [sz, sy, sx] = STATE.meta.spacing_view_zyx;
+    const frac = STATE.meta.phase_fracs[STATE.phase];
+    const sliceMM = STATE.slice * (STATE.plane === "axial" ? sz : STATE.plane === "coronal" ? sy : sx);
+    const lm = STATE.meta.landmarks_300;
+
+    // Fast inverse-distance weighted interpolation of T00->T50 displacement u(x,y) on a 18 mm Lagrangian grid inside the lung
+    const gStep = 18.0;
+    const nU = Math.floor(physW / gStep), nV = Math.floor(physH / gStep);
+    // Gather nearby landmarks + vessel endpoints as control points for the slice's 2D plane
+    const ctrl = [];
+    for (let i = 0; i < lm.p0.length; i++) {
+      const p0 = lm.p0[i], pr = lm.pred[i];
+      const u3 = [pr[0]-p0[0], pr[1]-p0[1], pr[2]-p0[2]];
+      if (STATE.plane === "coronal" && Math.abs(p0[1] - sliceMM) < 38) ctrl.push([p0[2], p0[0], u3[2], u3[0]]);
+      else if (STATE.plane === "sagittal" && Math.abs(p0[2] - sliceMM) < 38) ctrl.push([p0[1], p0[0], u3[1], u3[0]]);
+      else if (STATE.plane === "axial" && Math.abs(p0[0] - sliceMM) < 18) ctrl.push([p0[2], p0[1], u3[2], u3[1]]);
+    }
+    if (ctrl.length >= 6) {
+      const eval2D = (uMM, vMM) => {
+        let sw = 0, du = 0, dv = 0;
+        for (let k = 0; k < ctrl.length; k++) {
+          const dx = uMM - ctrl[k][0], dy = vMM - ctrl[k][1];
+          const w = 1.0 / (dx*dx + dy*dy + 320.0);
+          sw += w; du += w * ctrl[k][2]; dv += w * ctrl[k][3];
+        }
+        return [uMM + frac * (du / sw), vMM + frac * (dv / sw), (uMM + (du / sw)), (vMM + (dv / sw))];
+      };
+
+      const lung0Data = lung0Sl.data;
+      const inLung0 = (uMM, vMM) => {
+        const ix = Math.round(uMM / physW * (W - 1)), iy = Math.round(vMM / physH * (H - 1));
+        if (ix < 0 || ix >= W || iy < 0 || iy >= H) return false;
+        return lung0Data[iy * W + ix] > 0;
+      };
+
+      let jSumUp = 0, nUp = 0, jSumLo = 0, nLo = 0;
+      for (let gv = 1; gv < nV; gv++) {
+        for (let gu = 1; gu < nU; gu++) {
+          const u0 = gu * gStep, v0 = gv * gStep;
+          const u1 = (gu + 1) * gStep, v1 = (gv + 1) * gStep;
+          if (!inLung0(0.5*(u0+u1), 0.5*(v0+v1))) continue;
+
+          const p00 = eval2D(u0, v0), p10 = eval2D(u1, v0), p11 = eval2D(u1, v1), p01 = eval2D(u0, v1);
+          // 2D cell area at current phase vs T50 exhale cell area -> local expansion ratio relative to exhale!
+          const areaCur = 0.5 * Math.abs((p10[0]-p00[0])*(p01[1]-p00[1]) - (p01[0]-p00[0])*(p10[1]-p00[1]))
+                        + 0.5 * Math.abs((p10[0]-p11[0])*(p01[1]-p11[1]) - (p01[0]-p11[0])*(p10[1]-p11[1]));
+          const areaT50 = 0.5 * Math.abs((p10[2]-p00[2])*(p01[3]-p00[3]) - (p01[2]-p00[2])*(p10[3]-p00[3]))
+                        + 0.5 * Math.abs((p10[2]-p11[2])*(p01[3]-p11[3]) - (p01[2]-p11[2])*(p10[3]-p11[3]));
+          // Convert 2D area stretch to approximate 3D volumetric J = (areaCur / areaT50)^1.5
+          const J_vs_exhale = Math.pow(Math.max(areaCur / Math.max(areaT50, 1.0), 0.7), 1.5);
+          if (v0 < 0.5 * physH) { jSumUp += J_vs_exhale; nUp++; } else { jSumLo += J_vs_exhale; nLo++; }
+
+          // Color cell by expansion J above exhale (1.00 = pale blue/clear -> 1.25+ = warm orange-red expansion!)
+          const expPct = Math.max(-0.1, Math.min(0.30, J_vs_exhale - 1.0));
+          if (expPct >= 0) {
+            const a = Math.min(0.52, (expPct / 0.22) * 0.48 + 0.05);
+            ctx.fillStyle = `rgba(249, 115, 22, ${a.toFixed(2)})`;
+          } else {
+            ctx.fillStyle = `rgba(59, 130, 246, 0.22)`;
+          }
+          ctx.strokeStyle = "rgba(71, 85, 105, 0.38)";
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(p00[0]/physW*cw, p00[1]/physH*ch);
+          ctx.lineTo(p10[0]/physW*cw, p10[1]/physH*ch);
+          ctx.lineTo(p11[0]/physW*cw, p11[1]/physH*ch);
+          ctx.lineTo(p01[0]/physW*cw, p01[1]/physH*ch);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      if (nUp + nLo > 0) {
+        const jU = nUp ? (jSumUp / nUp) : 1.0, jL = nLo ? (jSumLo / nLo) : 1.0;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+        ctx.fillRect(8, ch - 28, cw - 16, 20);
+        ctx.fillStyle = "#fdba74";
+        ctx.font = "600 11px ui-monospace, monospace";
+        ctx.fillText(`Expansion J vs Exhale: Upper ${((jU-1)*100).toFixed(1)}%  |  Lower ${((jL-1)*100).toFixed(1)}% (orange = expanded alveoli)`, 14, ch - 14);
+      }
+    }
+  }
+
+  // Step 4+: Draw rooted pulmonary vessel tree tubes at TRUE physical diameter (2*r mm) in all 3 planes!
+  if (step >= 4) {
+    const [sz, sy, sx] = STATE.meta.spacing_view_zyx;
+    const frac = STATE.meta.phase_fracs[STATE.phase];
+    const mmToPxX = cw / physW;
+    const mmToPxY = ch / physH;
+    const mmToPx = 0.5 * (mmToPxX + mmToPxY);
+    // Physical half-thickness: 1 axial slice (~1.4 mm) for axial cross-sections; thin ±8 mm slab for coronal/sagittal
+    const halfSlab = STATE.plane === "axial" ? 1.4 : 8.0;
+    const sliceMM = STATE.slice * (STATE.plane === "axial" ? sz : STATE.plane === "coronal" ? sy : sx);
+    const vecs = STATE.meta.vessels_vec;
+
+    ctx.lineCap = "round";
+    for (let b = 0; b < vecs.length; b++) {
+      const pts = vecs[b].p, us = vecs[b].u;
+      if (STATE.plane === "axial") {
+        // Segment-by-segment exact plane cut at z = sliceMM:
+        // - Through-plane segment crossing sliceMM -> crisp cross-section dot of physical radius r
+        // - In-plane segment within ±halfSlab -> tapered ribbon segment of physical width 2*r
+        for (let k = 0; k < pts.length - 1; k++) {
+          const z0 = pts[k][0] + frac * us[k][0],   y0 = pts[k][1] + frac * us[k][1],   x0 = pts[k][2] + frac * us[k][2],   r0 = pts[k][3];
+          const z1 = pts[k+1][0] + frac * us[k+1][0], y1 = pts[k+1][1] + frac * us[k+1][1], x1 = pts[k+1][2] + frac * us[k+1][2], r1 = pts[k+1][3];
+          const d0 = z0 - sliceMM, d1 = z1 - sliceMM;
+
+          if (Math.abs(d0) <= halfSlab && Math.abs(d1) <= halfSlab) {
+            // In-plane vessel segment running inside this axial slice
+            const rMid = 0.5 * (r0 + r1);
+            ctx.strokeStyle = "rgba(22, 163, 74, 0.85)";
+            ctx.lineWidth = Math.max(1.0, 2.0 * rMid * mmToPx);
+            ctx.beginPath();
+            ctx.moveTo(x0 * mmToPxX, y0 * mmToPxY);
+            ctx.lineTo(x1 * mmToPxX, y1 * mmToPxY);
+            ctx.stroke();
+          } else if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
+            // Through-plane vessel crossing z = sliceMM: exact linear intersection
+            const t = Math.abs(d1 - d0) > 1e-6 ? (-d0 / (d1 - d0)) : 0.5;
+            const xi = x0 + t * (x1 - x0);
+            const yi = y0 + t * (y1 - y0);
+            const ri = r0 + t * (r1 - r0);
+            const radPx = Math.max(0.9, ri * mmToPx);
+            ctx.fillStyle = "rgba(22, 163, 74, 0.88)";
+            ctx.beginPath();
+            ctx.arc(xi * mmToPxX, yi * mmToPxY, radPx, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        // Coronal or Sagittal: draw each segment at its own physical diameter (2 * rMid * mmToPx) inside a thin ±8 mm slab
+        for (let k = 0; k < pts.length - 1; k++) {
+          const z0 = pts[k][0] + frac * us[k][0],   y0 = pts[k][1] + frac * us[k][1],   x0 = pts[k][2] + frac * us[k][2],   r0 = pts[k][3];
+          const z1 = pts[k+1][0] + frac * us[k+1][0], y1 = pts[k+1][1] + frac * us[k+1][1], x1 = pts[k+1][2] + frac * us[k+1][2], r1 = pts[k+1][3];
+          const n0 = (STATE.plane === "coronal" ? y0 : x0) - sliceMM;
+          const n1 = (STATE.plane === "coronal" ? y1 : x1) - sliceMM;
+          if (Math.abs(n0) > halfSlab && Math.abs(n1) > halfSlab && (n0 * n1 > 0)) continue;
+
+          const rMid = 0.5 * (r0 + r1);
+          const distFade = Math.max(0.35, 1.0 - Math.min(Math.abs(0.5 * (n0 + n1)) / halfSlab, 1.0) * 0.55);
+          ctx.strokeStyle = `rgba(22, 163, 74, ${0.88 * distFade})`;
+          ctx.lineWidth = Math.max(1.0, 2.0 * rMid * mmToPx);
+          ctx.beginPath();
+          ctx.moveTo((STATE.plane === "coronal" ? x0 : y0) * mmToPxX, z0 * mmToPxY);
+          ctx.lineTo((STATE.plane === "coronal" ? x1 : y1) * mmToPxX, z1 * mmToPxY);
+          ctx.stroke();
+        }
+
+        // Step 5: draw 4D elastic motion vector on major branches in this slab when phase > 0
+        if (step >= 5 && STATE.phase > 0 && b % 7 === 0) {
+          const p0 = pts[0], u = us[0];
+          const n0 = (STATE.plane === "coronal" ? (p0[1] + frac*u[1]) : (p0[2] + frac*u[2])) - sliceMM;
+          if (Math.abs(n0) <= halfSlab) {
+            const x0 = (STATE.plane === "coronal" ? p0[2] : p0[1]) * mmToPxX;
+            const y0 = p0[0] * mmToPxY;
+            const x1 = (STATE.plane === "coronal" ? (p0[2] + frac*u[2]) : (p0[1] + frac*u[1])) * mmToPxX;
+            const y1 = (p0[0] + frac*u[0]) * mmToPxY;
+            ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  // Step label badge on canvas
+  const stepNames = [
+    "",
+    "Step 1: Closed Skin Contour (Fourier curve)",
+    "Step 2: + Thoracic Bones (ribs & spine)",
+    "Step 3: + Smooth Lung Surfaces (T00 ghost → current)",
+    "Step 4: + Rooted Pulmonary Vessel Tree (4D tubes)",
+    "Step 5: + HU Materials & 4D Elastic Deformation"
+  ];
+  ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+  ctx.fillRect(8, 8, cw - 16, 24);
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "600 12px -apple-system, sans-serif";
+  ctx.fillText(stepNames[step], 16, 24);
+}
+
+function renderVolumeChart() {
+  const V = STATE.meta.volumes_L;
+  const W = 460, H = 138, pL = 44, pR = 14, pT = 14, pB = 26;
+  const vmin = Math.min(...V) * 0.985, vmax = Math.max(...V) * 1.015;
+  const sx = i => pL + (i / 9) * (W - pL - pR);
+  const sy = v => H - pB - ((v - vmin) / Math.max(vmax - vmin, 1e-4)) * (H - pT - pB);
+
+  let pts = V.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%">`;
+  svg += `<line x1="${pL}" y1="${sy(vmax)}" x2="${W-pR}" y2="${sy(vmax)}" stroke="#2b303c" stroke-dasharray="2 2"/>`;
+  svg += `<line x1="${pL}" y1="${sy(vmin)}" x2="${W-pR}" y2="${sy(vmin)}" stroke="#2b303c" stroke-dasharray="2 2"/>`;
+  svg += `<text x="${pL-6}" y="${sy(vmax)+4}" text-anchor="end" font-size="11" fill="#939db0">${vmax.toFixed(2)}L</text>`;
+  svg += `<text x="${pL-6}" y="${sy(vmin)+4}" text-anchor="end" font-size="11" fill="#939db0">${vmin.toFixed(2)}L</text>`;
+  svg += `<polyline points="${pts}" fill="none" stroke="#3b82f6" stroke-width="2.2"/>`;
+  V.forEach((v, i) => {
+    const active = i === STATE.phase;
+    svg += `<g class="ph-dot" data-p="${i}" style="cursor:pointer">
+      <circle cx="${sx(i)}" cy="${sy(v)}" r="${active ? 6.5 : 4}" fill="${active ? '#06b6d4' : '#3b82f6'}" stroke="#0f1115" stroke-width="1.5"/>
+      <text x="${sx(i)}" y="${H-7}" text-anchor="middle" font-size="11" font-weight="${active?700:400}" fill="${active ? '#06b6d4' : '#939db0'}">T${i}0</text>
+    </g>`;
+  });
+  svg += `</svg>`;
+  const el = document.getElementById("vol-svg");
+  el.innerHTML = svg;
+  el.querySelectorAll(".ph-dot").forEach(g => {
+    g.onclick = () => {
+      STATE.phase = parseInt(g.dataset.p);
+      document.getElementById("phase-slider").value = STATE.phase;
+      renderAll();
+    };
+  });
+  document.getElementById("vol-readout").textContent = `T${STATE.phase}0: ${V[STATE.phase].toFixed(3)} L (swing ${STATE.meta.volume_swing_mL} mL)`;
+}
+
+function renderScorecard() {
+  const sc = STATE.meta.scores, ps = STATE.meta.program_size;
+  document.getElementById("prog-ratio").textContent = `${ps.total_numbers.toLocaleString()} nums vs ${(ps.body_voxels/1e6).toFixed(2)}M vox (${ps.compression_x}×)`;
+  document.getElementById("kpi-grid").innerHTML = `
+    <div class="kpi">
+      <div class="k">300-LM TRE (T00→T50)</div>
+      <div class="v mono" style="color:var(--green)">${sc.tre_300_vessel_em_fem.mean.toFixed(2)} mm</div>
+      <div class="s">med ${sc.tre_300_vessel_em_fem.median.toFixed(2)} • none ${sc.tre_300_none.mean.toFixed(2)}</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Surface-Only FEM</div>
+      <div class="v mono">${sc.tre_300_surface_fem.mean.toFixed(2)} mm</div>
+      <div class="s">med ${sc.tre_300_surface_fem.median.toFixed(2)} mm</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Code CT Recon R²</div>
+      <div class="v mono" style="color:var(--cyan)">${sc.recon_R2_T00.toFixed(3)}</div>
+      <div class="s">RMSE ${sc.recon_RMSE_HU_T00} HU (T00)</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Skin / Lung Dice</div>
+      <div class="v mono">${sc.skin_dice.toFixed(3)}</div>
+      <div class="s">SH lungs ${sc.lung_sh_dice.toFixed(3)}</div>
+    </div>
+  `;
+
+  const scode = STATE.meta.sample_code;
+  const s = STATE.buildStep;
+  const cls = k => k === s ? "code-hi" : (k < s ? "" : "code-dim");
+  document.getElementById("live-code").innerHTML =
+`<span class="${cls(1)}"># 1. Skin contour (${ps.skin.toLocaleString()} nums)
+${scode.skin}</span>
+<span class="${cls(2)}"># 2. Thoracic bones (CT > 220 HU -> ribs + spine)
+bones(mean_HU=${STATE.meta.materials.bone}, phase='T${STATE.phase}0')</span>
+<span class="${cls(3)}"># 3. Lung surfaces (${ps.lungs_sh.toLocaleString()} nums, 3D B-spline SDF knots)
+${scode.lungs}</span>
+<span class="${cls(4)}"># 4. Rooted pulmonary vessel tree (${ps.vessels.toLocaleString()} nums, 4D elastic warp)
+${scode.vessels}</span>
+<span class="${cls(5)}"># 5. Materials + 4D tidal scaling (frac=${STATE.meta.phase_fracs[STATE.phase].toFixed(2)})
+${scode.materials}</span>`;
+}
+
+function renderAll() {
+  if (!STATE.meta || !STATE.vols) return;
+  const smax = getSliceMax();
+  document.getElementById("phase-readout").textContent = `T${STATE.phase}0`;
+  document.getElementById("slice-readout").textContent = `${STATE.slice} / ${smax}`;
+
+  // Update step pill styling
+  document.querySelectorAll("#steps-bar .step-pill").forEach(btn => {
+    const k = parseInt(btn.dataset.s);
+    btn.classList.toggle("on", k < STATE.buildStep);
+    btn.classList.toggle("cur", k === STATE.buildStep);
+  });
+
+  const realSl = extractSlice(STATE.vols.real, STATE.phase, STATE.plane, STATE.slice);
+  const codeSl = extractSlice(STATE.vols.code, STATE.phase, STATE.plane, STATE.slice);
+
+  const segSrc = (STATE.vols.segSources && STATE.vols.segSources[STATE.phase]) === "ts_lobes" ? "TS 5-Lobes" : "CT-Native Seg";
+  if (STATE.mode === "3up") {
+    drawGrayToCanvas(document.getElementById("cv-real"), realSl, "real");
+    drawHowCodeWorks(document.getElementById("cv-how"));
+    drawGrayToCanvas(document.getElementById("cv-code"), codeSl, "code");
+    document.getElementById("real-meta").textContent = `T${STATE.phase}0 • ${segSrc}`;
+    document.getElementById("code-meta").textContent = `R² ${STATE.meta.scores.recon_R2_T00.toFixed(3)} • ${STATE.meta.scores.recon_RMSE_HU_T00} HU`;
+  } else if (STATE.mode === "swipe") {
+    drawSwipeCanvas(document.getElementById("cv-swipe"), realSl, codeSl);
+    drawHowCodeWorks(document.getElementById("cv-how"));
+    document.getElementById("swipe-meta").textContent = `T${STATE.phase}0 • ${segSrc} ↔ Code • Split ${Math.round(STATE.swipeFrac*100)}%`;
+  } else {
+    drawGrayToCanvas(document.getElementById("cv-real"), realSl, "real");
+    drawGrayToCanvas(document.getElementById("cv-code"), codeSl, "code");
+    drawResidualToCanvas(document.getElementById("cv-resid"), realSl, codeSl);
+    document.getElementById("real-meta").textContent = `T${STATE.phase}0 • ${segSrc}`;
+    document.getElementById("code-meta").textContent = `R² ${STATE.meta.scores.recon_R2_T00.toFixed(3)}`;
+  }
+
+  renderVolumeChart();
+  renderScorecard();
+}
+
+// Wire top controls
+document.querySelectorAll("#plane-seg button").forEach(b => {
+  b.onclick = () => {
+    STATE.plane = b.dataset.plane;
+    document.querySelectorAll("#plane-seg button").forEach(x => x.classList.toggle("active", x === b));
+    if (STATE.meta) {
+      const smax = getSliceMax();
+      STATE.slice = Math.floor(smax / 2);
+      const sl = document.getElementById("slice-slider"); sl.max = smax; sl.value = STATE.slice;
+      renderAll();
+    }
+  };
+});
+
+document.querySelectorAll("#mode-seg button").forEach(b => {
+  b.onclick = () => {
+    STATE.mode = b.dataset.mode;
+    document.querySelectorAll("#mode-seg button").forEach(x => x.classList.toggle("active", x === b));
+    buildLayout();
+    renderAll();
+  };
+});
+
+document.querySelectorAll("#win-seg button").forEach(b => {
+  b.onclick = () => {
+    STATE.win = b.dataset.win;
+    document.querySelectorAll("#win-seg button").forEach(x => x.classList.toggle("active", x === b));
+    renderAll();
+  };
+});
+
+document.getElementById("phase-slider").oninput = e => {
+  STATE.phase = parseInt(e.target.value);
+  renderAll();
+};
+
+document.getElementById("slice-slider").oninput = e => {
+  STATE.slice = parseInt(e.target.value);
+  renderAll();
+};
+
+document.getElementById("seg-toggle").onchange = e => {
+  STATE.showSeg = e.target.checked;
+  renderAll();
+};
+
+document.getElementById("lm-toggle").onchange = e => {
+  STATE.showLM = e.target.checked;
+  renderAll();
+};
+
+document.getElementById("exp-toggle").onchange = e => {
+  STATE.showExp = e.target.checked;
+  renderAll();
+};
+
+document.getElementById("play-btn").onclick = () => {
+  const btn = document.getElementById("play-btn");
+  STATE.playing = !STATE.playing;
+  btn.classList.toggle("playing", STATE.playing);
+  btn.textContent = STATE.playing ? "⏸ Pause" : "▶ Play";
+  if (STATE.playing) {
+    STATE.playTimer = setInterval(() => {
+      STATE.phase = (STATE.phase + 1) % 10;
+      document.getElementById("phase-slider").value = STATE.phase;
+      renderAll();
+    }, 220);
+  } else if (STATE.playTimer) {
+    clearInterval(STATE.playTimer); STATE.playTimer = null;
+  }
+};
+
+// Keyboard shortcuts: Left/Right = phase, Up/Down = slice, Space = play/pause
+window.addEventListener("keydown", e => {
+  if (!STATE.meta) return;
+  if (e.key === "ArrowUp") { STATE.slice = Math.min(getSliceMax(), STATE.slice + 1); document.getElementById("slice-slider").value = STATE.slice; renderAll(); }
+  else if (e.key === "ArrowDown") { STATE.slice = Math.max(0, STATE.slice - 1); document.getElementById("slice-slider").value = STATE.slice; renderAll(); }
+  else if (e.key === "ArrowRight") { STATE.phase = (STATE.phase + 1) % 10; document.getElementById("phase-slider").value = STATE.phase; renderAll(); }
+  else if (e.key === "ArrowLeft") { STATE.phase = (STATE.phase + 9) % 10; document.getElementById("phase-slider").value = STATE.phase; renderAll(); }
+  else if (e.key === " ") { e.preventDefault(); document.getElementById("play-btn").click(); }
+});
+
+refreshCases(true);
+setInterval(() => refreshCases(STATE.caseNum === null), 6000);
+</script>
+</body>
+</html>

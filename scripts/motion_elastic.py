@@ -203,8 +203,18 @@ class VoxelElasticMesh:
 
 
 def signed_distance_field(mask, sp):
-    sd = ndi.distance_transform_edt(~mask, sampling=sp) - ndi.distance_transform_edt(mask, sampling=sp)
-    sd = ndi.gaussian_filter(sd.astype(np.float32), 1.0)
+    if mask.shape[1] > 300:
+        sp2 = np.array([sp[0], sp[1] * 2.0, sp[2] * 2.0])
+        m2 = mask[:, ::2, ::2]
+        sd2 = (ndi.distance_transform_edt(~m2, sampling=sp2).astype(np.float32)
+               - ndi.distance_transform_edt(m2, sampling=sp2).astype(np.float32))
+        sd2 = ndi.gaussian_filter(sd2, 0.8)
+        f = np.array(mask.shape, dtype=float) / np.array(m2.shape, dtype=float)
+        sd = ndi.zoom(sd2, f, order=1).astype(np.float32)
+    else:
+        sd = (ndi.distance_transform_edt(~mask, sampling=sp).astype(np.float32)
+              - ndi.distance_transform_edt(mask, sampling=sp).astype(np.float32))
+        sd = ndi.gaussian_filter(sd, 1.0)
     gr = np.stack(np.gradient(sd, *sp), -1)
     gr /= np.maximum(np.linalg.norm(gr, axis=-1, keepdims=True), 1e-6)
     return sd, gr
