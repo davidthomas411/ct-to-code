@@ -57,11 +57,12 @@ dice = lambda a, b: float(2 * (a & b).sum() / max(a.sum() + b.sum(), 1))
 rd = lambda p: sitk.GetArrayFromImage(sitk.ReadImage(p)) > 0
 res = dict(case=case, scores=[]); lines = {}; L12 = {}
 for ph in ("exp", "insp"):
-    seg = f"{DIBH}/seg_copd/copd_{case:02d}_{ph}"; M = {l: rd(f"{seg}/{l}.nii.gz") for l in LOBES}
+    seg = (os.environ["SEG_TEMPLATE"].format(case=case, ph={"exp": os.environ.get("PH_EXP", "exp"), "insp": os.environ.get("PH_INSP", "insp")}[ph]) if os.environ.get("SEG_TEMPLATE") else f"{DIBH}/seg_copd/copd_{case:02d}_{ph}"); M = {l: rd(f"{seg}/{l}.nii.gz") for l in LOBES}
     M["lung_left"] = M["lung_upper_lobe_left"] | M["lung_lower_lobe_left"]; M["lung_right"] = M["lung_upper_lobe_right"] | M["lung_middle_lobe_right"] | M["lung_lower_lobe_right"]; shape = M["lung_left"].shape
     lines[ph] = ["# Lung surfaces, radial real spherical harmonics. surface(name, degree, center_mm(z, y, x), mode, coefficients). Polar axis z, azimuth atan2(y, x)."]
     for nm, m in M.items():
-        degs = (4, 8, 12, 16) if ph == "exp" else (12,)
+        if os.environ.get("LUNGS_ONLY") and nm not in ("lung_left", "lung_right"): continue
+        degs = ((4, 8, 12, 16) if ph == "exp" else (12,)) if not os.environ.get("LUNGS_ONLY") else (12,)
         for L in degs:
             c, cf = fit(m, L); best = None
             for mode, coef in cf.items():
@@ -78,6 +79,6 @@ sc = res["scores"]
 for ph in ("exp", "insp"):
     for nm in ("lung_left", "lung_right"):
         pass
-res["median_dice_by_degree_exp"] = {str(L): round(float(np.median([s["dice"] for s in sc if s["phase"] == "exp" and s["degree"] == L])), 3) for L in (4, 8, 12, 16)}
+res["median_dice_by_degree_exp"] = {str(L): round(float(np.median([s["dice"] for s in sc if s["phase"] == "exp" and s["degree"] == L])), 3) for L in ((4, 8, 12, 16) if not os.environ.get("LUNGS_ONLY") else (12,))}
 res["median_dice_L12_insp"] = round(float(np.median([s["dice"] for s in sc if s["phase"] == "insp" and s["degree"] == 12])), 3)
 json.dump(res, open(out + ".json", "w"), indent=1); print(res["median_dice_by_degree_exp"], res["median_dice_L12_insp"], f"{time.time() - t0:.0f}s")

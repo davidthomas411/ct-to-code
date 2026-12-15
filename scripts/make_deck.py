@@ -270,7 +270,7 @@ S_floor = f"""<h2>Reconstruction floor over the whole field of view</h2>
 <p class="k">Share of body voxels by source of the label</p>
 {tab(["Class", "Share of body"], [row(k, f"{v}%") for k, v in rc['ledger_percent_of_body'].items()])}"""
 sm = J("copd_01_smplx.json"); smp = J("copd_01_smplx_posed.json")
-S_smpl = f"""<h2>Body model: is SMPL-X a good start?</h2>
+S_smpl = f"""<h2>Body model: is SMPL-X a good start? (dropped for now)</h2>
 <ul><li>SMPL-X (Pavlakos and colleagues, CVPR 2019): 10,475 vertices, 54 joints including hands, face and eyes; shape and pose parameters; surface only. The model files need registration and are licensed for non-commercial research; they cannot be redistributed.</li>
 <li>Fits of SMPL-family models to CT exist. BOSS (arXiv 2303.04923) adds bones and organs learned from about 300 CTs, reporting 3.6 mm bone and 8.8 mm organ error. A 2026 digital-twin paper (arXiv 2607.02156) fits SMPL to a full-body CT surface with chamfer distance 15.8 +/- 4.0 mm and notes SMPL cannot represent patient-specific soft tissue. These figures come from search summaries; not verified in the papers.</li>
 <li>Our per-slice contour reaches Dice 0.968 with 345 numbers inside the chest field of view. The metrics and regions differ from the papers, so this is not a head-to-head comparison.</li>
@@ -300,7 +300,7 @@ S_prio2 = """<h2>Priorities</h2>
 <ol><li><b>Motion model that works.</b> The parameter set reaches 15 mm median landmark error against 1.3 mm for the registration. Next: the diaphragm as a moving surface, a density-gradient (J) term, sliding with a fitted viscous coefficient from free-breathing data, and then all 10 cases.</li>
 <li><b>Vessels.</b> The radius fault is fixed on phantom and case 1. Next: the vessels the mask still misses, hilar trunks outside the lung mask, arteries against veins, and the inhale tree matched to the exhale tree branch by branch.</li>
 <li><b>Material and density.</b> A rendering model with a point spread function and a noise model; sub-materials for stomach and bowel contents; fat and muscle in the unlabeled 52% of the body; lung density as a function of J; a physical property table.</li>
-<li><b>All voxels.</b> Heart, great vessels, organs and muscle as primitives; the body model: own contour in the field of view and a posed SMPL-X (or BOSS) fit beyond it; the reconstruction floor tracked for every addition.</li>
+<li><b>All voxels.</b> Heart, great vessels, organs and muscle as primitives; the body model: own contour in the field of view (SMPL-X dropped for now, decision of December 15, 2026); the reconstruction floor tracked for every addition.</li>
 <li><b>Skeleton.</b> Joints between all bones and the sternum; a better spine model than one rigid transform; a complete skeleton needs whole-body CT.</li>
 <li><b>Training test.</b> Program features against CT Foundation embeddings on one labeled task.</li></ol>"""
 
@@ -500,7 +500,23 @@ S_t_organ = f"""<h2>Organ HU variation: what is in it and what is next</h2>
 <li>Test of rendering with a blur: smoothing the class-painted volume with a Gaussian of about 1 voxel raised the whole-body R2 from 0.693 to 0.752 (contour with 1,050 numbers) and from 0.827 to 0.847 (oracle contour). One number (the blur) buys 0.02 to 0.06.</li>
 <li><b>Next for HU.</b> (1) A rendering model with a point spread function, fitted per scan, so edges are right; (2) a noise model (SD about 20 to 28 HU in these organs, with its correlation length), so reconstruction is scored against the noise floor; (3) heterogeneous structures as sub-materials: stomach and bowel contents and gas, fat and muscle inside the unlabeled 52% of the body; (4) lung density as a function of J and position, per phase; (5) material properties per class (density, modulus) from published tables; (6) repeat on all 10 cases to see which numbers are stable across scanners and patients.</li></ul>"""
 
-S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_anim, S_t_recon, S_t_organ]
+
+import glob as _g
+ll = J("lung_learn.json"); lmj = {int(f.split("_")[-1][:2] if False else json.load(open(f))["case"]): json.load(open(f)) for f in sorted(_g.glob(f"{R}/lm_copd_*.json"))}
+def _m(c, k):
+    d = lmj.get(c, {}); return d[k]["tre"]["median"] if k in d else ""
+rows_l = [row(c, ll["per_case"][str(c)]["none"]["median"], _m(c, "blended_drivers_sliding"), ll["per_case"][str(c)]["base"]["median"], ll["per_case"][str(c)]["mean_residual"]["median"], ll["per_case"][str(c)]["oracle_5_components"]["median"], _m(c, "registration_boundary_no_slip")) for c in ll["cases"]]
+mo = ll["median_over_cases_of_median_error_mm"]
+S_t_learn = f"""<h2>Lung motion, all 10 COPDgene cases: observed drivers and a learned correction</h2>
+{tab(["Case", "No registration", "Drivers, sliding", "+ surface fit (base)", "+ learned residual (leave one out)", "Oracle: 5 blend shapes", "Boundary from registration"], rows_l + [row("median", mo['none'], "", mo['base'], mo['mean_residual'], mo['oracle_5_components'], "")])}
+<p>Median landmark error in mm (300 landmarks per case).</p>
+<ul><li><b>Drivers, sliding.</b> The boundary moves with the observed rib motion and the rigid motion of heart, liver, spleen, stomach, sternum and spine (blended by distance); the smooth interior is solved with sliding (normal component only).</li>
+<li><b>Surface fit.</b> Boundary points then slide along the surface until they lie on the inhale lung surface (case 1: median distance to it falls from 3.8 mm to 0.01 mm over the outer steps).</li>
+<li><b>Learned residual</b> (the SMPL-style pose-corrective term): each lung is mapped to a unit ball with its own surface program; the residual of the base model against the registration field is sampled there (600 directions x 7 radii) and averaged over the other 9 cases. Adding it takes the median error from {mo['base']} to {mo['mean_residual']} mm, evaluated on the held-out case. Regression on log volume ratio does not help ({mo['regression_on_log_volume_ratio']} mm).</li>
+<li><b>Oracle.</b> Projecting the held-out residual onto the first 1, 3 or 5 principal components of the training residuals gives {mo['oracle_1_components']}, {mo['oracle_3_components']} and {mo['oracle_5_components']} mm: a few blend shapes cannot reach registration accuracy with 9 training cases.</li>
+<li>Taking the boundary from the registration (right column) leaves 3 to 7.5 mm: the interior model and the boundary motion are both limiting. The registration itself: 1.3 mm median on case 1.</li></ul>"""
+
+S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
 S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]
