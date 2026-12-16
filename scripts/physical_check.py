@@ -27,11 +27,11 @@ def warp(ct, u):
     return ndi.map_coordinates(ct, [zz + u[..., 0] / SP[0], yy + u[..., 1] / SP[1], xx + u[..., 2] / SP[2]], order=1, mode="nearest")
 
 
-res = dict(per_case={}); Rn = lambda v, k=3: round(float(v), k)
+TAG = os.environ.get("TAG", ""); res = dict(per_case={}); Rn = lambda v, k=3: round(float(v), k)
 for case in range(1, 11):
     c = f"copd_{case:02d}"; ct_e, ct_i = rd(f"{DIBH}/data/copd_ds/{c}_exp.nii.gz"), rd(f"{DIBH}/data/copd_ds/{c}_insp.nii.gz")
     ug = np.load(f"{DIBH}/surface-internal-motion/results/dirlab_copd/points/{c}_dvf_ca3.npy").astype(np.float32)[..., [2, 1, 0]]      # (z, y, x, [dz, dy, dx])
-    zf = np.load(f"{R}/lm_{c}_fem_per_lobe.npz"); uc = zf["u"].astype(np.float32); sh = ug.shape[:3]
+    zf = np.load(f"{R}/lm_{c}_fem_per_lobe{TAG}.npz"); uc = zf["u"].astype(np.float32); sh = ug.shape[:3]
     zz, yy, xx = np.mgrid[0:sh[0], 0:sh[1], 0:sh[2]].astype(np.float32); uf = np.stack([ndi.map_coordinates(uc[..., k], [zz / 3, yy / 3, xx / 3], order=1, mode="nearest") for k in range(3)], -1)
     lung = lambda ph: np.any([rd(f"{DIBH}/seg_copd/{c}_{ph}/{l}.nii.gz") > 0 for l in LOBES], 0)
     le, li = lung("exp"), lung("insp"); core = ndi.binary_erosion(le, iterations=2); vr = float(li.sum() / le.sum())
@@ -51,4 +51,4 @@ pc = res["per_case"]; med = lambda f: Rn(np.median([f(v) for v in pc.values()]),
 res["median_over_cases"] = {k: dict(percent_J_le_0=med(lambda v: v[k]["percent_J_le_0"]), J_p1=med(lambda v: v[k]["J_p1"]), J_p99=med(lambda v: v[k]["J_p99"]), abs_error_mean_J_minus_volume_ratio=med(lambda v: abs(v[k]["mean_J_lung"] - v[k]["volume_ratio_masks"]))) for k in ("registration", "elastic")}
 res["median_over_cases"]["density_median_abs_error_HU"] = {k: med(lambda v: v["density_median_abs_error_HU"][k]) for k in pc[1]["density_median_abs_error_HU"]}
 res["median_over_cases"]["corr_of_ventilation_J"] = med(lambda v: v["corr_of_ventilation_J_registration_vs_elastic"])
-json.dump(res, open(f"{R}/physical_check.json", "w"), indent=1); print(json.dumps(res["median_over_cases"], indent=1))
+json.dump(res, open(f"{R}/physical_check{TAG}.json", "w"), indent=1); print(json.dumps(res["median_over_cases"], indent=1))

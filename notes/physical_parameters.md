@@ -1,0 +1,76 @@
+# From program parameters to physical quantities, and a tumor-motion test (December 16, 2026)
+
+Literature values below come from web and PubMed search results and were not read in full unless stated; each needs checking against the paper before it goes into an abstract. Values marked "(ours)" were printed by runs in this repository. Values marked "(general knowledge)" are not from a source I opened.
+
+## 1. What the current model contains
+
+- The lung is a homogeneous linear-elastic body per lobe (E = 1, Poisson ratio 0.30, `scripts/fem_base.py`), driven by displacement of its boundary onto the observed inhale lobe surface, with sliding.
+- With displacement boundary conditions and one E for the whole body, the displacement does not depend on E. The model has no stress units. The only physical constants that act are the Poisson ratio and the geometry.
+- E becomes identifiable only when (a) E varies in space (for example with density, or a stiffer tumor), where the ratio matters, or (b) the load is a pressure or force. Absolute E cannot be fitted from displacements alone.
+- Linear elasticity assumes small strain. In the COPDgene breath-holds the volume ratio is 1.25 to 2.06 (ours), so J is far from 1 and a hyperelastic law is needed there. Tidal 4DCT motion (J near 1.1) is closer to the linear range, which favors 4DCT for physical tests.
+
+## 2. Parameter map
+
+| Current quantity | Physical quantity | Bound or value | Source and status | How to obtain per patient |
+|---|---|---|---|---|
+| Lung HU (mean per structure, polynomial) | Mass density rho = air fraction times tissue density; rho = (1000 + HU) / 1000 g/cm3 now (tissue 1.0) | Parenchyma about 0.1 to 0.3 g/cm3; tissue density 1.04 in a two-compartment model | Search results; one paper gives 0.196 g/cm3 (-782 HU, free breathing) and about -884 HU with deep inspiration (paper not identified, calibration dependent) | Voxel HU with a scanner calibration check |
+| J = det(I + grad u) | Local volume ratio, ventilation = J - 1 | Volume ratio 1.25 to 2.06 (ours, COPDgene); mass ratio inspiration over expiration 0.97 to 1.21, median 1.05 (ours, `copd_NN_ventilation.json`) | Ours | From the field, or rho_exp / rho_insp |
+| Poisson ratio 0.30 (fixed) | Effective Poisson ratio of parenchyma | 0.41 to 0.45 (Lai-Fook and Hyatt, as quoted in a search result); 0.45 and E = 5 kPa used by Brock; models use 0.2 to 0.45 | Search results, not read in full | Fit within bounds; see section 3 |
+| E (absent) | Young's modulus of parenchyma | From K = 4 P and shear modulus = 0.7 P (excised dog lung, Lai-Fook, as quoted): E = 9 K mu / (3 K + mu) = 1.98 P and nu = 0.42, with P the transpulmonary pressure. At P = 0.5 to 3 kPa, E is about 1 to 6 kPa. A conference abstract treats 4 to 8 kPa as normal and 1 to 3 kPa as reduced recoil. | Derived here from quoted relations; dog data; abstract not peer reviewed | Only the ratio E(x) / E_ref is identifiable from displacements |
+| Density dependence of E (absent) | E(x) = E_ref (rho / rho_ref)^n | n between 1 and 3; prior n = 2 (open-cell foam scaling; general knowledge, not verified for lung) | General knowledge | Fit n per patient inside the bound |
+| Tumor (absent) | Stiffer inclusion with soft-tissue density | Human ex vivo median 12.7 kPa (range 2.7 to 199) for tumors against 6.1 kPa for adjacent lung, ratio about 2; tumor HU gives density near 1.0 to 1.06 g/cm3 | Loshusan et al. 2024 as quoted in a search result; small specimen study | Tumor mask from the contour; ratio fitted in [1, 10] |
+| Tumor attachment (absent) | Fixed to chest wall or mediastinum, or free | Binary; fixed tumors move less | Seppenwoolde et al. 2002 (abstract only) | From CT: tumor touching pleura or mediastinum |
+| Sliding weight w_tang = 0.1 (numerical) | Friction coefficient at the pleura, or viscous traction | Friction coefficients tried 0, 0.1, 0.2 (Al-Mayah 2008); 0.045 and 0.078 measured at high and low speed (cited there). Viscous estimate: fluid viscosity about 1.5 times water (1.5 mPa s), film 10 to 40 micrometers, slip speed 7 mm/s (13.7 mm of slip in an assumed 2 s; ours for the slip, assumed for the time) gives a traction of 0.3 to 1 Pa, against lung stresses of about 1,000 Pa | Search results; estimate by me | Treat as free sliding with traction below about 1 Pa; fit a Coulomb coefficient in [0, 0.2] as a check |
+| Rib hinge angle, 1 per rib (median 17.9 degrees, case 1; residual 7.6 mm) | Costovertebral rotation: pump-handle (transverse axis) and bucket-handle (anteroposterior axis) | A free 3-axis rotation leaves 2.3 mm, so one axis is too few; the anatomical axes should come from the rib neck direction | De Troyer 2011 (search result); angle ranges in degrees not found | Two angles per rib about anatomical axes; bound to be found |
+| Diaphragm (absent) | Dome displacement along the cranio-caudal axis | Quiet breathing about 1 to 2 cm, deep breathing several cm (general knowledge, not verified) | General knowledge | Measured from the lung mask base or liver dome across phases |
+| Global compliance (absent) | C = dV / dP; bulk modulus K = V / C | Static compliance 0.1 to 0.2 L/cmH2O and FRC 2.5 to 3.5 L give K of about 1.5 to 3 kPa (general knowledge) | General knowledge | Check only |
+
+Conversion in order: (1) density map from HU; (2) E(x) = E_ref (rho / rho_ref)^n with a tumor ratio; (3) boundary conditions from the chest wall (rib angles) and the diaphragm instead of the observed inhale lobe surface; (4) fit the few free constants (n, nu, tumor ratio, attachment) inside the bounds above. These constants form a short physical vector per patient and, across a population, a prior for sampling phantoms.
+
+## 3. Check run today: Poisson ratio inside the literature range (ours)
+
+`NU=... TAG=... python scripts/fem_base.py 1 ... 10`, then `TAG=... python scripts/physical_check.py`. Median over the 10 COPDgene cases:
+
+| nu | Landmark error, median of case medians, mm | J at most 0, median % of lung voxels | Mean J minus volume ratio | Density error, elastic J, HU | Regional J correlation with registration | Elastic beats one uniform J |
+|---|---|---|---|---|---|---|
+| 0.30 | 5.77 | 0.15 | 0.027 | 17.9 | 0.34 | 4 of 10 |
+| 0.40 | 6.52 | 0.18 | 0.059 | 15.7 | 0.34 | 7 of 10 |
+| 0.45 | 7.20 | 0.23 | 0.116 | 15.9 | 0.28 | 5 of 10 |
+| 0.49 | 10.00 | 0.97 | 0.247 | 40.2 | 0.11 | 2 of 10 |
+
+Registration reference: 15.0 HU density error; one uniform J: 16.9 HU; no change: 82.6 HU.
+- Inside the literature range (0.40 to 0.45) the density error is lower than at 0.30 but the landmark error is higher, and the global volume match worsens. Near 0.49 the model locks and every measure degrades.
+- No single homogeneous Poisson ratio is best on both. This is what density-dependent E and a hyperelastic law would address; it was not tested.
+
+## 4. TCIA 4D-Lung (review)
+
+Facts from the TCIA page, the IDC page and Hugo et al. 2017 (Med Phys, doi:10.1002/mp.12059); the paper text was partly read (about 60% as text, the rest summarized by a tool, so items from it need checking):
+- 20 patients with non-small-cell lung cancer, 589 imaging sessions in total: 82 4DCT and 507 4DCBCT, each of 10 phases; 183 GB for everything (the 4DCBCT dominates). Licence CC BY 3.0. Download with the TCIA data retriever or `idc download 4d_lung` (idc-index).
+- 4DCT: 16-slice helical scanner, 10 phases, 3 mm slices, in-plane 0.98 to 1.17 mm, one DICOM series per phase.
+- Contours (RTSTRUCT): "Tumor", "LN", "LN2", gold markers A to D, Carina, Cord, Esoph, Heart, LL, RL, Trach, Vert, each with a per-phase suffix such as Tumor_c40. Tumor and involved nodes were drawn on all phases of all 4DCTs (80 of 82 delineated); organs on a subset. Each structure was drawn on one phase, copied to the others by rigid registration and adjusted by hand, so trajectories carry contouring error and some registration influence. No GTV or ITV names.
+- Fiducials: 2 to 4 gold markers in 7 patients, a second, independent measure of tumor motion.
+- Limits: sorting artifacts in the 4DCT (authors did not reacquire); 20 patients; contours on 4DCBCT are not in the dataset; tumor motion amplitudes are not tabulated in the paper text I saw; tumor sites are RUL, RLL, LUL, LLL and mediastinum (Table 2); tumor volumes 7 to 392 cc.
+- Repeat 4DCT in 13 of 20 (paper) or 14 of 20 (TCIA page).
+
+## 5. Tumor-motion test (design)
+
+Question: does a model built from the CT and physical constants predict how far the tumor moves better than location alone?
+
+- Truth: tumor centroid trajectory over the 10 phases from Tumor_cXX (peak-to-peak and per-axis amplitude, and the union over phases as the ITV); gold markers in 7 patients as a check on the contour trajectories.
+- Drivers measured from the same 4DCT: diaphragm dome excursion, lung volume change, chest-wall expansion. A single CT does not contain the breathing amplitude, which varies between sessions; the test therefore scores the response of the tumor to a given driver, and separately how well the driver can be predicted from an earlier session of the same patient.
+- Prediction levels: (L0) population mean amplitude; (L1) regression of amplitude on tumor position in the lung and diaphragm excursion (the relationship reported by Liu et al. 2007: amplitude associated with diaphragm motion, SI position, GTV size and T stage; 95% of 166 tumors moved under 1.34 cm SI, 0.40 cm lateral, 0.59 cm AP, as quoted in a search result); (L2) the elastic program driven by the measured diaphragm and chest-wall motion, with tumor inclusion, attachment and the bounded constants of section 2.
+- Primary endpoint: absolute error of SI peak-to-peak amplitude, mm, one value per patient (baseline session), paired comparison of L2 against L1 across 20 patients; secondary: per-axis error, ITV volume ratio and Dice, fraction of patients within 2 mm. Fix these before looking at results.
+- Second use of the repeat sessions (13 or 14 patients): predict a later session from the first session's anatomy and driver, to measure how much is anatomy and how much is session-to-session breathing.
+- Size: 20 patients is enough to test a difference of a couple of millimeters, not to learn a population prior. The 1,000-scan set has no motion or tumors; it supports the anatomical prior only. More tumor 4DCT would come from a clinical archive, if available and permitted.
+
+Work needed (not done): DICOM to NIfTI per phase for the 4DCT series; read RTSTRUCT (a DICOM-RT reader); TotalSegmentator on end-exhale and end-inhale phases of the 20 baseline sessions (all 10 phases: 200 volumes); a tumor inclusion in the program; a driver extractor; the bounded fit. Estimated at 3 to 4 weeks, with the deadline January 26, 2027 about 6 weeks away; this estimate is mine and untested.
+
+## Sources (search results, not all read in full)
+
+- TCIA 4D-Lung: https://www.cancerimagingarchive.net/collection/4d-lung/ ; IDC: https://portal.imaging.datacommons.cancer.gov/collections/4d_lung ; Hugo et al.: https://pmc.ncbi.nlm.nih.gov/articles/PMC5912888
+- Lai-Fook, surface forces in lungs III: https://www.jci.org/references/scholar/23631/B49
+- Al-Mayah et al. (friction, compressibility): https://pmc.ncbi.nlm.nih.gov/articles/PMC2852453 ; Brock et al. values as cited in https://pmc.ncbi.nlm.nih.gov/articles/PMC4652597 ; Al-Mayah 2010: https://pmc.ncbi.nlm.nih.gov/articles/PMC3156562
+- Human lung and tumor Young's moduli: https://www.gavinpublishers.com/article/view/youngs-moduli-of-human-lung-parenchyma-and-tumours
+- Pleural lubrication: https://pmc.ncbi.nlm.nih.gov/articles/PMC2440696 ; https://pmc.ncbi.nlm.nih.gov/articles/PMC2947207 ; https://publications.ersnet.org/content/erj/20/6/1545
+- Rib mechanics: https://fmed.uba.ar/sites/default/files/2020-05/detroyer2011.pdf
+- Tumor motion: Seppenwoolde et al., Int J Radiat Oncol Biol Phys 2002;53:822-834 (abstract only); Liu et al., Int J Radiat Oncol Biol Phys 2007;68:531-540 (abstract level, via a search summary)
