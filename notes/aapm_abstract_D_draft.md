@@ -1,0 +1,42 @@
+# AAPM abstract, option D: patient-derived phantoms at scale (draft, December 16, 2026)
+
+Deadline: January 26, 2027. The AAPM length and figure rules were not checked; the abstract body below is about 300 words. Square brackets mark numbers that the 20-scan and 100-scan server runs must supply. Every unbracketed number was printed by a run on this computer. DIR-Lab images cannot be shown without permission; the figure should use other data or plots of numbers.
+
+## Title options
+
+1. Converting clinical thoracic CT scans into parametric phantoms: an automated pipeline and a population model
+2. Patient-derived computational phantoms from routine CT: a fast pipeline with exact labels, materials and a kinematic tree
+
+## Purpose
+
+To test whether routine thoracic CT scans can be converted automatically, in minutes per scan, into computational phantoms that carry exact structure labels, tissue materials and a kinematic tree, so that in-silico studies can use many real patient anatomies instead of a few hand-built ones.
+
+## Methods
+
+Each CT is segmented with TotalSegmentator and written as a program: skin contour (radial Fourier series), lung and lobe surfaces (spherical harmonics), ribs (tubes with elliptic sections and one hinge joint each), vertebrae and other bones (ellipsoids and tubes), and a rooted pulmonary vessel tree (radius read from the CT boundary). Each structure has a material (mean and SD of HU). A batch runner processes scans from a manifest, resumes after failure and records the status and timing of each stage. It was run on [N] scans from [source: TotalSegmentator dataset / DIR-Lab / 4D-Lung]. Fidelity was scored by drawing the program back to the CT (HU R2 over the body), Dice per structure, and water-equivalent path length (WEPL) error along beam rays. A fixed-length description of each program (4,370 numbers) was analyzed with PCA, and held-out scans were reconstructed from the leading components.
+
+## Results
+
+The pipeline completed [x]% of [N] scans, at [y] min per scan on [hardware]. The program has about 10^5 numbers per scan (case 1: 98,970 numbers for 3.4 million body voxels). On case 1, Dice was 0.987 (skin), 0.945 (lungs and lobes), 0.80 (ribs) and 0.82 (vertebrae), and the program redrawn as a CT had R2 0.69 over the body. Across [N] scans, median [Dice, R2] was [..]. On the 10 DIR-Lab 4DCT cases, the median WEPL error was 1.20 mm (pipeline of a second tool; not rerun here). Over nine COPDgene cases, five principal components held 0.907 of the variance of the 4,370-number description, and the leave-one-out error of the vessel block fell to 0.47 of the error of the mean program with five components. Programs for the [M] scans reproduced the expiration-to-inspiration breath-hold motion with one elastic model: median landmark error 5.8 mm against 22.8 mm unregistered (COPDgene, 10 cases) and 2.3 mm against 6.8 mm (4DCT, 10 cases).
+
+## Conclusion
+
+A routine thoracic CT can be converted to a phantom with exact labels, materials and a kinematic tree, automatically, in [y] min per scan. [N] phantoms were produced with [x]% success. The population description captures most anatomical variance with a few components, but it was fit to nine cases, and new phantoms sampled from it were not yet checked for realism [update after the check]. The phantoms are an approximation of the source CT (R2 0.69 on case 1), and the sliding elastic motion model is less accurate than deformable registration (5.8 against 1.5 mm).
+
+## What each number came from
+
+| Number | File |
+|---|---|
+| 98,970 numbers, R2 0.693, Dice 0.987, 0.945, 0.80, 0.82 | results/copd_01_exp_full_recon_lungsh_k10.json, copd_01_exp_body.json, copd_01_lungsurface.json, copd_01_skeleton_exp.json |
+| PCA, 9 cases: cumulative variance 0.404, 0.626, 0.762, 0.862, 0.907; vessel block ratio 0.47 at K=5 | results/population_pca2.json |
+| Landmark errors 22.8, 5.8, 2.3, 6.8 mm | results/fem_copd_NN.json, results/fem_d4_caseNN.json |
+| WEPL 1.20 mm | second tool's result, not rerun; see notes/status.json |
+| Timing, success rate, fidelity over [N] scans | to come from results/batch_* of the server run |
+
+## Open before submitting
+
+- The server runs supply the bracketed numbers; without the 100-scan run, only one-case fidelity and nine-case PCA can be stated.
+- Realism check of sampled phantoms does not exist yet; a rendering from the 4,370-number description back to a CT does not exist either (the description is a summary of the program, not an invertible code).
+- Case 10 skeleton fit fails; report as an exclusion with the rate.
+- Source dataset and its license for redistribution of derived phantoms.
+- WEPL from the second tool: either rerun in this repository or state as a cross-check.
