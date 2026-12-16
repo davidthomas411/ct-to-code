@@ -137,8 +137,8 @@
     },
     {
      "order": "4",
-     "item": "4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines",
-     "needs": "Download of the 4DCT series; code"
+     "item": "4D-Lung: fetch script written (scripts/fourdlung_fetch.py; first session per patient is 11.8 GB images + RTSTRUCT, all 82 4DCT sessions 47.8 GB); next: readers for 4DCT phases and per-phase tumor contours, tested on one session",
+     "needs": "Your approval to download (one session about 0.4 to 0.6 GB first, then 20 baseline sessions about 12 GB; CC BY 3.0)"
     },
     {
      "order": "5",

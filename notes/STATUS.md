@@ -35,7 +35,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | 1 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
 | 2 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
 | 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
-| 4 | 4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines | Download of the 4DCT series; code |
+| 4 | 4D-Lung: fetch script written (scripts/fourdlung_fetch.py; first session per patient is 11.8 GB images + RTSTRUCT, all 82 4DCT sessions 47.8 GB); next: readers for 4DCT phases and per-phase tumor contours, tested on one session | Your approval to download (one session about 0.4 to 0.6 GB first, then 20 baseline sessions about 12 GB; CC BY 3.0) |
 | 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
 | 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
 
