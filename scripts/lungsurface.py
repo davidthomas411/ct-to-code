@@ -62,7 +62,7 @@ for ph in ("exp", "insp"):
     lines[ph] = ["# Lung surfaces, radial real spherical harmonics. surface(name, degree, center_mm(z, y, x), mode, coefficients). Polar axis z, azimuth atan2(y, x)."]
     for nm, m in M.items():
         if os.environ.get("LUNGS_ONLY") and nm not in ("lung_left", "lung_right"): continue
-        degs = ((4, 8, 12, 16) if ph == "exp" else (12,)) if not os.environ.get("LUNGS_ONLY") else (12,)
+        degs = ((4, 8, 12, 16) if ph == "exp" else (12,)) if not (os.environ.get("LUNGS_ONLY") or os.environ.get("DEGREE12_ONLY")) else (12,)   # DEGREE12_ONLY=1: skip the degree sweep (4, 8, 16), which is only a score table
         for L in degs:
             c, cf = fit(m, L); best = None
             for mode, coef in cf.items():
@@ -79,6 +79,6 @@ sc = res["scores"]
 for ph in ("exp", "insp"):
     for nm in ("lung_left", "lung_right"):
         pass
-res["median_dice_by_degree_exp"] = {str(L): round(float(np.median([s["dice"] for s in sc if s["phase"] == "exp" and s["degree"] == L])), 3) for L in ((4, 8, 12, 16) if not os.environ.get("LUNGS_ONLY") else (12,))}
+res["median_dice_by_degree_exp"] = {str(L): round(float(np.median([s["dice"] for s in sc if s["phase"] == "exp" and s["degree"] == L])), 3) for L in ((4, 8, 12, 16) if not (os.environ.get("LUNGS_ONLY") or os.environ.get("DEGREE12_ONLY")) else (12,))}
 res["median_dice_L12_insp"] = round(float(np.median([s["dice"] for s in sc if s["phase"] == "insp" and s["degree"] == 12])), 3)
 json.dump(res, open(out + ".json", "w"), indent=1); print(res["median_dice_by_degree_exp"], res["median_dice_L12_insp"], f"{time.time() - t0:.0f}s")
