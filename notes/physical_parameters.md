@@ -74,3 +74,20 @@ Work needed (not done): DICOM to NIfTI per phase for the 4DCT series; read RTSTR
 - Pleural lubrication: https://pmc.ncbi.nlm.nih.gov/articles/PMC2440696 ; https://pmc.ncbi.nlm.nih.gov/articles/PMC2947207 ; https://publications.ersnet.org/content/erj/20/6/1545
 - Rib mechanics: https://fmed.uba.ar/sites/default/files/2020-05/detroyer2011.pdf
 - Tumor motion: Seppenwoolde et al., Int J Radiat Oncol Biol Phys 2002;53:822-834 (abstract only); Liu et al., Int J Radiat Oncol Biol Phys 2007;68:531-540 (abstract level, via a search summary)
+
+## 6. Interpolation control (December 16, 2026; `scripts/interp_control.py`, 10 COPDgene cases)
+
+Question: is the elastic interior better than a non-physical smooth fill of the same boundary data? Median over cases of the per-case median landmark error, mm (landmarks 300 per case; about 160 to 230 of them within 10 mm of a lobe boundary node):
+
+| Method | All | 10 mm or deeper from the boundary |
+|---|---|---|
+| No registration | 22.79 | |
+| Elastic sliding solve (fixed, no tuned parameter) | 5.77 | 5.60 |
+| Thin-plate-spline fill of the elastic solve's boundary displacements, smoothing 1e5 (chosen from four values after seeing the results) | 5.84 | 5.43 |
+| Affine map fitted to the same boundary displacements | 6.89 | 6.47 |
+| Thin-plate-spline, smoothing 1e7 / 1e3 / 0 | 6.79 / 7.00 / 8.66 | |
+| Same fits using only the normal component of the boundary displacement (tangential slip removed) | 18.57 (thin-plate), 18.70 (affine) | 19.31, 20.01 |
+
+- The elastic interior is not better than a tuned smooth fill of the same boundary displacements (5.77 and 5.84 mm; the fill is better at depth, 5.43 against 5.60). It is better than the affine map (lower in 9 of 10 cases, by 0.83 mm on average) and than the untuned or poorly smoothed fills (1.5 to 3.3 mm).
+- Without the tangential part of the boundary displacement the error is 18.6 mm, close to no registration. The boundary data from the observed inhale surface carry only the normal displacement; the tangential slip comes from the elastic sliding solve. The physics matters at the boundary (sliding), and the interior fill after that is not specific to elasticity.
+- Limits: the fills receive the elastic solve's slip, so this does not test whether the slip is physically right; the smoothing value was picked after seeing the results (this favors the control); a non-physical way to find the tangential slip (for example a surface correspondence from the lung surface programs) was not run and would be the fair competitor for the sliding step.
