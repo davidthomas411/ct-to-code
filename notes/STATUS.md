@@ -21,6 +21,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Mixed | Density-dependent E (E ~ density^n) | Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm. On 4DCT (tidal strain) it does not replicate: n = -2 gives 2.54 mm against 2.27 homogeneous, leave-one-case-out picks n = 0 in every fold; the effect is so far a COPDgene finding | notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json |
 | Mixed | Stronger competitor: TPS-ICP surface registration | COPDgene 5.36 mm against 5.77 homogeneous elastic (ICP lower in 7 of 10); 4DCT equal at 2.30; the earlier 1 mm advantage was against the weak radial competitor only. Elastic n = -2 (4.81) beats ICP in 7 of 10, margin 0.37 mm, both choices made on the same cases | notes/physical_parameters.md section 8; results/tps_icp_*.json |
 | Positive | Poisson ratio at tidal strain; bounded fit | 4DCT: nu 0.30 2.27, 0.40 2.29, 0.45 2.50 mm (literature nu costs nothing at tidal strain; costs 0.75 mm on COPDgene). Literature-bounded fit (nu 0.40, n = -2) 5.53 mm against 4.81 unrestricted | notes/physical_parameters.md section 9 |
+| Done | 4D-Lung readers on one session (patient 101_HM10395, session 1) | 10 phase series and 10 RTSTRUCT read and matched by series UID; contours rasterized onto the CT grids (mean HU inside: tumor 27 to 31, right lung -690 to -720, marker A 380 to 520, heart 8 to 13). Tumor centroid range x 3.1, y 3.1, SI 6.85 mm; markers A to C SI 5.7, 5.0, 4.75 mm; ITV from contours 47.3 mL; lung volume 3842 to 4401 mL, smooth over phases. One patient only | scripts/fourdlung.py; results/fourdlung_101_s1.json |
 
 ## In progress
 
@@ -35,7 +36,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | 1 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
 | 2 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
 | 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
-| 4 | 4D-Lung: fetch script written (scripts/fourdlung_fetch.py; first session per patient is 11.8 GB images + RTSTRUCT, all 82 4DCT sessions 47.8 GB); next: readers for 4DCT phases and per-phase tumor contours, tested on one session | Your approval to download (one session about 0.4 to 0.6 GB first, then 20 baseline sessions about 12 GB; CC BY 3.0) |
+| 4 | 4D-Lung: fetch the 20 baseline sessions (11.7 GB + 116 MB), run the readers on all, tumor ranges and fiducial cross-check, session variability from repeat sessions, anatomy-only predictor against mean and location baselines | Your approval to download 20 baseline sessions (CC BY 3.0) |
 | 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
 | 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
 
