@@ -78,3 +78,16 @@ Grey zone: report a probability, and treat predictions close to the threshold (f
 ## 7. Timing against the AAPM deadline (January 26, 2027)
 
 About 6 weeks. Realistic for an abstract: the design and sample-size justification, the review of Lin et al., the 4D-Lung analyses (tumor ranges, session variability, anatomy-based predictors) if the download and readers are done, and the pipeline failure rates on public scans. Clinic results (sections 3 to 5) will not exist by then; do not state them.
+
+## 8. If the clinic can supply about 100 patients (added December 16, 2026)
+
+Assumptions checked with the clinic's workflow: one stored 4DCT per patient (the first, uncompressed one) plus one prior chest CT or PET/CT; the compression repeat is not stored and is not needed, because the label comes from the first 4DCT. Open: if the stored 4DCT of a patient who was repeated is the compressed one, the stored label understates the true motion for exactly the patients with high motion; the first-scan motion would then have to come from the report or notes, or those patients are lost, which biases the cohort toward low motion.
+
+What 100 patients can show (arithmetic from the same script; Lin et al. numbers used for the error spread):
+- Expected patients above 10 mm: 8, 11, 15, 25 at rates of 8%, 11%, 15%, 25%. With a rate of 11%, the chance of fewer than 10 positives is 0.33.
+- Mean absolute SI error: 95% half-width about 0.23 mm (spread taken from Lin et al. MAE 1.23 and RMSE 1.70). A difference of about 0.42 mm against a baseline is detectable with 80% power (assumed paired spread 1.5 mm).
+- Correlation between predicted and observed range: a true 0.6 would have a 95% interval of 0.46 to 0.71.
+- Threshold classification: sensitivity observed 0.85 would have a 95% interval of 0.52 to 0.95 at 11 positives and 0.65 to 0.94 at 25. AUC 0.85 would have a 95% half-width of 0.146 (rate 11%) or 0.100 (rate 25%).
+- External validation of a classifier is usually advised with at least 100 events and 100 non-events (about 909 patients at 11%, 400 at 25%); 100 patients is far below that.
+
+Use of 100: a pilot and a first paper on the continuous range (is there signal beyond the mean and a location regression, with intervals), plus the measured rate, extraction failure rate and reader agreement. It supports a statement such as "the model ranks tumor motion with correlation r (interval)". It does not support a claim that the tool can decide who needs compression. Plan the analysis in advance so that further batches can be added later without changing the endpoints.
