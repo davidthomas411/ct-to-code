@@ -6,6 +6,7 @@ on 600 directions x 7 radii per lung. Model: u(q) = X beta(q), per node ridge re
   A  [1, g]                    g = log(lung volume ratio inhale/exhale)             (one number: a spirometer or bellows reading)
   B  [1, g, dz_liver, dy_sternum]   plus the vertical shift of the liver centroid and the anterior shift of the sternum centroid (diaphragm and chest wall)
   C  [1, dz_liver, dy_sternum]   without the volume
+  N  [1]                       no observed number: the mean displacement field of the training cases (driver-free baseline)
 Variants of the use of the prediction:
   atlas      the predicted displacement is the answer
   atlas+FEM  only the normal component of the predicted displacement is imposed on the lung boundary of an elastic lung (Q1 FEM, nu 0.3, sliding), the interior is solved
@@ -62,7 +63,7 @@ def load_case(kind, c):
     return rec
 
 
-REG = {"A": ["g"], "B": ["g", "liver_dz", "sternum_dy"], "C": ["liver_dz", "sternum_dy"], "A0": ["g"], "B0": ["g", "liver_dz", "sternum_dy"], "C0": ["liver_dz", "sternum_dy"]}   # names ending in 0: through the origin (no intercept), so zero motion gives zero displacement
+REG = {"N": [], "A": ["g"], "B": ["g", "liver_dz", "sternum_dy"], "C": ["liver_dz", "sternum_dy"], "A0": ["g"], "B0": ["g", "liver_dz", "sternum_dy"], "C0": ["liver_dz", "sternum_dy"]}   # names ending in 0: through the origin (no intercept), so zero motion gives zero displacement
 
 
 def fit_beta(train, names, lam=1.0, origin=False):
