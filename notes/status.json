@@ -122,7 +122,7 @@
     {
      "status": "Reviewed",
      "item": "agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard)",
-     "result": "Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence",
+     "result": "Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence. Change list for agy committed as notes/for_agy.md (agy gets it by pulling main)",
      "evidence": "notes/agy_viewer_review.md"
     }
    ]
