@@ -91,3 +91,16 @@ Question: is the elastic interior better than a non-physical smooth fill of the 
 - The elastic interior is not better than a tuned smooth fill of the same boundary displacements (5.77 and 5.84 mm; the fill is better at depth, 5.43 against 5.60). It is better than the affine map (lower in 9 of 10 cases, by 0.83 mm on average) and than the untuned or poorly smoothed fills (1.5 to 3.3 mm).
 - Without the tangential part of the boundary displacement the error is 18.6 mm, close to no registration. The boundary data from the observed inhale surface carry only the normal displacement; the tangential slip comes from the elastic sliding solve. The physics matters at the boundary (sliding), and the interior fill after that is not specific to elasticity.
 - Limits: the fills receive the elastic solve's slip, so this does not test whether the slip is physically right; the smoothing value was picked after seeing the results (this favors the control); a non-physical way to find the tangential slip (for example a surface correspondence from the lung surface programs) was not run and would be the fair competitor for the sliding step.
+
+### Surface-correspondence control (`scripts/surface_corr_control.py`, same cases)
+
+Competitor for the sliding step: a non-physical, star-shaped correspondence between the exhale and inhale lobe surfaces (radial from each lobe's centroid, the correspondence of the lung surface programs), then the same interior fills. Median over cases of the per-case median landmark error, mm:
+
+| Data | No registration | Elastic sliding solve | Radial correspondence + thin-plate fill | Radial correspondence + affine | Elastic solve's boundary, normal part only |
+|---|---|---|---|---|---|
+| COPDgene, 10 cases (exhale to inhale) | 22.79 | 5.77 | 6.82 | 7.04 | 18.57 |
+| 4DCT, 10 cases (T50 to T00) | 6.77 | 2.29 | 2.91 | 3.00 | 4.81 |
+
+- The elastic solve is lower than the radial correspondence in 10 of 10 COPDgene cases (mean difference 1.35 mm; at depth 5.60 against 6.59 mm) and 9 of 10 4DCT cases (mean difference 0.78 mm).
+- The radial correspondence recovers most of the tangential motion (18.6 to 6.8 mm on COPDgene), so most of the gain of the sliding step is geometry that a simple correspondence also supplies; the elastic rule adds about 1 mm on COPDgene and 0.6 to 0.8 mm on 4DCT.
+- Limits: one non-physical competitor, not the best one available (a regularized surface registration, or vessel and airway matching, were not tried); the elastic solve uses a fixed Poisson ratio of 0.30 and numerical sliding weights, none tuned; the interior fills were not re-tuned; the 4DCT numbers use TotalSegmentator lobes of the T50 and T00 phases only.
