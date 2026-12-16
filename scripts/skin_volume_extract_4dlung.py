@@ -8,19 +8,22 @@ Arrays are put in the DIR-Lab convention: (z, y, x), slice 0 superior (the DICOM
 import sys, os, re, glob, time, numpy as np, SimpleITK as sitk
 sys.path.insert(0, os.path.dirname(__file__))
 import dirlab4d_native as D
-from skin_volume_extract import crossing
+from skin_volume_extract import crossing, base_from_runs
 import fourdlung as FL
 
 OUT = "results/skin_volume_4dlung"
 
 
 def series_list(pdir):
+    """(phase percent, series folder, description) of each CT series of a session, from the header of one file per series (no pixel data read)."""
+    import pydicom
     out = []
     for sd in glob.glob(os.path.join(pdir, "*", "CT_*")):
-        try: im, uid, desc, pct = FL.read_series(sd)
-        except Exception as e: out.append((None, sd, str(e))); continue
-        out.append((pct, sd, desc))
-    return sorted([o for o in out if o[0] is not None])
+        f = sorted(glob.glob(os.path.join(sd, "*.dcm")))
+        if not f: continue
+        desc = str(pydicom.dcmread(f[0], stop_before_pixels=True).get("SeriesDescription", "")); m = re.search(r"([0-9.]+)%", desc)
+        if m: out.append((float(m.group(1)), sd, desc))
+    return sorted(out)
 
 
 def to_dirlab(im):
@@ -34,9 +37,9 @@ def job(args):
     if os.path.exists(f): return pid, k, 0.0
     t0 = time.time(); im, uid, desc, pct = FL.read_series(sd); ct, sp = to_dirlab(im); b, L, R = D.segment_body_and_lungs(ct, sp); lung = L | R; vox = float(np.prod(sp)) / 1e3
     ha = crossing(ct, b, True) * sp[1]; hp = crossing(ct, b, False) * sp[1]
-    zi = np.arange(ct.shape[0])[:, None, None]; low = np.where(lung, zi, -1).max(0).astype(float); zb = np.where(low >= 0, low * sp[0], np.nan)
+    zb, run_len = base_from_runs(lung, sp[0])
     zz = np.nonzero(lung.any((1, 2)))[0]; cen = np.argwhere(lung).mean(0) * sp; bx = np.nonzero(b.any((0, 1)))[0]
-    np.savez_compressed(f, hy_ant=ha.astype(np.float32), hy_post=hp.astype(np.float32), zb=zb.astype(np.float32), sp=sp, vol_lung_L=float(L.sum() * vox), vol_lung_R=float(R.sum() * vox), vol_body=float(b.sum() * vox),
+    np.savez_compressed(f, hy_ant=ha.astype(np.float32), hy_post=hp.astype(np.float32), zb=zb, run_len=run_len, sp=sp, vol_lung_L=float(L.sum() * vox), vol_lung_R=float(R.sum() * vox), vol_body=float(b.sum() * vox),
                         lung_centroid=cen, lung_z=np.array([zz.min() * sp[0], zz.max() * sp[0]]), shape=np.array(ct.shape), body_x=np.array([bx.min() * sp[2], bx.max() * sp[2]]), phase_percent=pct, desc=desc)
     return pid, k, time.time() - t0
 

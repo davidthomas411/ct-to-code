@@ -128,7 +128,7 @@
     {
      "status": "Done",
      "item": "Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases",
-     "result": "Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. Skin-derived type did not track the diaphragm fraction (7 valid cases, p 0.66); skin numbers did not beat the mean field for the internal motion (3.75 to 4.05 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen",
+     "result": "Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel, leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. No skin-derived breathing type was stable against the internal measure of diaphragm motion (the two internal measures disagree, r 0.00); skin numbers did not beat the mean field for internal motion (3.75 to 3.99 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen; the 4D-Lung version (abdomen included) is running",
      "evidence": "notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_internal.json"
     }
    ]
@@ -140,7 +140,18 @@
     "item",
     "detail"
    ],
-   "items": []
+   "items": [
+    {
+     "status": "Running",
+     "item": "Batch runner on the 20 4D-Lung baseline sessions (end-exhale phase), in WSL with TotalSegmentator on the GPU",
+     "detail": "Started 16:29; 2 workers; first two scans done in 554 s and 638 s each; the rest pending. Files are copied to C: because WSL does not see the D: drive. Success rate and timing to be read from the summary when it ends"
+    },
+    {
+     "status": "Running",
+     "item": "Skin and volume extraction on 4D-Lung (20 patients x 10 phases; abdomen is inside the scan)",
+     "detail": "scripts/skin_volume_extract_4dlung.py, about 35 s per phase scan, 2 workers; then the same tests as the DIR-Lab run"
+    }
+   ]
   },
   {
    "title": "Next",

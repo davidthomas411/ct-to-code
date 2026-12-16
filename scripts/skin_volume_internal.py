@@ -10,6 +10,7 @@ Regressors (standardized; N has none and gives the mean field of the other cases
   S+T        skin volume change and the lower fraction of the front skin change (type from the skin)
   A+T        g and the lower fraction
   A+F        g and the diaphragm fraction from the CT (type from the inside, an oracle)
+  A+L, S+L   g (or the skin volume) and the SI motion of the lowest-quarter landmarks per litre of lung volume change (type from tracked landmarks, an oracle, all 10 cases)
 """
 import sys, os, json, numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
@@ -19,8 +20,8 @@ os.environ["TARGET"] = "fem"; sk = json.load(open("results/skin_volume.json"))["
 allr = [load_case("d4", c) for c in range(1, 11)]; print("loaded", len(allr), flush=True)
 tre = lambda r, up: np.linalg.norm(r["pe"] + up - r["pi"], axis=1)
 for r in allr:
-    c = r["c"]; r["x"]["dVa_T00"] = sk[str(c)]["dVa_T00_mL"]; r["x"]["type_lo"] = sk[str(c)]["lower_fraction_of_front_skin_volume"]; r["x"]["f_dia"] = sk[str(c)]["diaphragm_fraction"]
-REG = {"N": [], "A": ["g"], "S": ["dVa_T00"], "S+T": ["dVa_T00", "type_lo"], "A+T": ["g", "type_lo"], "A+F": ["g", "f_dia"], "T": ["type_lo"], "F": ["f_dia"]}
+    c = r["c"]; r["x"]["dVa_T00"] = sk[str(c)]["dVa_T00_mL"]; r["x"]["type_lo"] = sk[str(c)]["lower_fraction_of_front_skin_volume"]; r["x"]["f_dia"] = sk[str(c)]["diaphragm_fraction"]; r["x"]["si_per_L"] = sk[str(c)].get("landmark_si_per_L", 0.0)
+REG = {"N": [], "A": ["g"], "S": ["dVa_T00"], "S+T": ["dVa_T00", "type_lo"], "A+T": ["g", "type_lo"], "A+F": ["g", "f_dia"], "T": ["type_lo"], "F": ["f_dia"], "A+L": ["g", "si_per_L"], "S+L": ["dVa_T00", "si_per_L"]}
 res = dict(regressors=REG, per_case={})
 for j, rj in enumerate(allr):
     key = f"d4_{rj['c']:02d}"; row = dict(none=st(tre(rj, 0 * rj["pe"])), x={k: round(float(v), 3) for k, v in rj["x"].items()}); train = [r for i, r in enumerate(allr) if i != j]

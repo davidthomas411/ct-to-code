@@ -25,13 +25,14 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Negative | Step 2: anatomy plus physics without a driver (4DCT, leave one case out) | Mean field 3.45 mm; elastic lung under the atlas normal motion 5.09; under the full atlas boundary motion 3.30 (0.15 mm gain). Best single amplitude scale per case ranges 0.3 to 1.6; with it known exactly the error is 2.90 mm | notes/physical_parameters.md section 10; results/lung_predict_atlasfem_d4.json |
 | Negative | Amplitude of the mean motion from exhale-scan anatomy (4DCT, leave one case out) | Lung volume, height, depth, width: correlations with the best amplitude factor +0.17, +0.06, +0.31, +0.45; held-out error 3.44 to 3.84 mm against 3.45 unscaled. No size number predicts the amplitude (10 cases) | notes/physical_parameters.md section 11 |
 | Reviewed | agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard) | Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence. Change list for agy committed as notes/for_agy.md (agy gets it by pulling main) | notes/agy_viewer_review.md |
-| Done | Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases | Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. Skin-derived type did not track the diaphragm fraction (7 valid cases, p 0.66); skin numbers did not beat the mean field for the internal motion (3.75 to 4.05 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen | notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_internal.json |
+| Done | Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases | Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel, leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. No skin-derived breathing type was stable against the internal measure of diaphragm motion (the two internal measures disagree, r 0.00); skin numbers did not beat the mean field for internal motion (3.75 to 3.99 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen; the 4D-Lung version (abdomen included) is running | notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_internal.json |
 
 ## In progress
 
 | Status | Item | Detail |
 |---|---|---|
-
+| Running | Batch runner on the 20 4D-Lung baseline sessions (end-exhale phase), in WSL with TotalSegmentator on the GPU | Started 16:29; 2 workers; first two scans done in 554 s and 638 s each; the rest pending. Files are copied to C: because WSL does not see the D: drive. Success rate and timing to be read from the summary when it ends |
+| Running | Skin and volume extraction on 4D-Lung (20 patients x 10 phases; abdomen is inside the scan) | scripts/skin_volume_extract_4dlung.py, about 35 s per phase scan, 2 workers; then the same tests as the DIR-Lab run |
 
 ## Next
 

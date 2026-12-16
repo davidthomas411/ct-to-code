@@ -21,11 +21,11 @@ def load_case(c):
     F = [np.load(f"{R}/feat_{c}_{k}.npz") for k in range(10)]; sp = F[0]["sp"]; V = np.array([float(f["vol_lung_L"] + f["vol_lung_R"]) for f in F])
     ref = int(np.argmin(V)) if os.environ.get("SV_REF") == "argmin" else 5; shift = 5 - ref; F = [F[(i - shift) % 10] for i in range(10)]      # phases rolled so that the reference (end expiration) is index 5
     V = np.array([float(f["vol_lung_L"] + f["vol_lung_R"]) for f in F]); body = np.array([float(f["vol_body"]) for f in F])
-    ya = np.stack([f["hy_ant"] for f in F]).astype(float); yp = np.stack([f["hy_post"] for f in F]).astype(float); zb = np.stack([f["zb"] for f in F]).astype(float)
+    ya = np.stack([f["hy_ant"] for f in F]).astype(float); yp = np.stack([f["hy_post"] for f in F]).astype(float); zb = np.stack([f["zb"] for f in F]).astype(float); rl = np.stack([f["run_len"] for f in F]).astype(float)
     dz, dy_, dx = sp; nz, nx = ya.shape[1:]; xmm = np.arange(nx) * dx; xc = float(np.mean([f["lung_centroid"][2] for f in F])); sel = np.abs(xmm - xc) <= W
-    zmm = np.arange(nz) * dz; zlow = float(np.nanmax(zb[5])); v = zlow - zmm                                   # height above the lowest lung point at T50 (mm)
+    zmm = np.arange(nz) * dz; zlows = [float(np.nanpercentile(zb[k][rl[k] >= 50.0], 99)) for k in range(10)]; zlow = zlows[5]; v = zlow - zmm                                   # height above the lowest lung point at T50 (mm)
     A = ya[:, :, sel]; valid = np.isfinite(A).all(0); dyv = np.where(valid[None], A[5][None] - A, np.nan); Pp = yp[:, :, sel]; validp = np.isfinite(Pp).all(0); dyp = np.where(validp[None], Pp - Pp[5][None], np.nan)
-    return dict(c=c, ref=ref, sp=sp, bodyx=[float(np.mean([f["body_x"][0] for f in F])), float(np.mean([f["body_x"][1] for f in F]))], nx=nx, V=V, dV=V - V[5], body=body, dBody=body - body[5], dy=dyv, dyp=dyp, valid=valid, validp=validp, xrel=(xmm - xc)[sel], zmm=zmm, v=v, zb=zb, zlow=zlow, dx=dx, dz=dz, dyy=dy_)
+    return dict(c=c, ref=ref, sp=sp, bodyx=[float(np.mean([f["body_x"][0] for f in F])), float(np.mean([f["body_x"][1] for f in F]))], nx=nx, V=V, dV=V - V[5], body=body, dBody=body - body[5], dy=dyv, dyp=dyp, valid=valid, validp=validp, xrel=(xmm - xc)[sel], zmm=zmm, v=v, zb=zb, zlow=zlow, dx=dx, dz=dz, dyy=dy_, rl=rl, zlows=zlows)
 
 
 def vol(dy, d, region=None):
@@ -40,11 +40,12 @@ def through_origin(x, y):
 
 
 def diaphragm(d):
-    """Volume swept by the lung base between T50 and phase k (mL): columns near the diaphragm (T50 base within 100 mm of the lowest point) with lung in both phases."""
-    z5 = d["zb"][5]; near = z5 >= d["zlow"] - 100.0; out = np.zeros(10)
+    """Volume swept by the lung base between T50 and phase k (mL): columns whose lung run is at least 50 mm long and whose T50 base lies within 100 mm of the lowest base, base shift at most 30 mm (larger shifts are segmentation errors)."""
+    z5 = d["zb"][5]; near = (z5 >= d["zlow"] - 100.0) & (d["rl"][5] >= 50.0); out = np.zeros(10)
     for k in range(10):
-        m = near & np.isfinite(d["zb"][k]) & np.isfinite(z5); out[k] = float(np.sum(d["zb"][k][m] - z5[m]) * d["dx"] * d["dyy"] / 1000.0)
-    return out, float(np.nanmean((d["zb"][0] - z5)[near & np.isfinite(d["zb"][0])]))
+        dz_ = d["zb"][k] - z5; m = near & np.isfinite(dz_) & (d["rl"][k] >= 50.0) & (np.abs(dz_) <= 30.0); out[k] = float(np.sum(dz_[m]) * d["dx"] * d["dyy"] / 1000.0)
+    m0 = near & np.isfinite(d["zb"][0] - z5) & (d["rl"][0] >= 50.0) & (np.abs(d["zb"][0] - z5) <= 30.0)
+    return out, float(np.mean((d["zb"][0] - z5)[m0]))
 
 
 def corr(a, b):
@@ -62,7 +63,7 @@ D = {c: load_case(c) for c in CASES}; res = dict(settings=dict(band_half_width_m
 for c, d in D.items():
     dV = d["dV"]; dVa = vol(d["dy"], d); dVp = vol(d["dyp"], d); lower = (d["v"] <= LOW); dVa_lo = vol(d["dy"], d, lower); dVa_up = vol(d["dy"], d, ~lower)
     dVa_ab = vol(d["dy"], d, d["v"] < 0.0); dia, dia_amp = diaphragm(d); d.update(dVa_ab=dVa_ab, dVa=dVa, dVa_lo=dVa_lo, dVa_up=dVa_up, dVp=dVp, dia=dia)
-    nz_ = d["zmm"].size; margin = float((nz_ - 1) * d["dz"] - np.nanmax(d["zb"])); d["base_margin"] = margin; d["dia_valid"] = margin >= 5.0
+    nz_ = d["zmm"].size; margin = float((nz_ - 1) * d["dz"] - max(d["zlows"])); d["base_margin"] = margin; d["dia_valid"] = margin >= 5.0
     s_a, r2_a = through_origin(dV[K9], dVa[K9]); s_b, r2_b = through_origin(dV[K9], d["dBody"][K9]); s_p, r2_p = through_origin(dV[K9], dVp[K9])
     f_dia, r2_dia = through_origin(dV[K9], dia[K9]); s_lo, _ = through_origin(dVa[K9], dVa_lo[K9])
     # height of the skin volume change: volume weighted mean height of the (positive) slope map in the common range
@@ -152,6 +153,20 @@ for lo in (30.0, 80.0):
     sens[f"lower_fraction_split_{int(lo)}_mm"] = [round(float(x), 3) for x in tt]; sens[f"corr_vs_diaphragm_fraction_{int(lo)}_mm"] = corr(np.array(tt)[vm], f_dia[vm])
 res["T3_type"]["split_height_sensitivity"] = sens
 abm = [through_origin(D[c]["dia"][K9], D[c]["dVa_ab"][K9])[0] if D[c]["dia_valid"] else None for c in CASES]; res["T3_type"]["abdomen_front_skin_mL_per_mL_diaphragm_by_case"] = [None if x is None else round(float(x), 3) for x in abm]; res["T3_type"]["abdomen_front_skin_mL_per_mL_diaphragm_median"] = round(float(np.median([x for x in abm if x is not None])), 3)
+
+# T3b: type from tracked landmarks (DIR-Lab only; independent of the lung-base segmentation): SI motion of the quarter of the 300 landmarks that lie lowest at T50 (inferior positive), per litre of lung volume change; AP motion of the quarter that lies most anterior, per litre
+try:
+    import dirlab4d_native as DN
+    LMK = {}
+    for c in CASES:
+        p0, p5, _, _ = DN.load_landmarks_300(int(c)); d = D[c]; z5 = p5[:, 0]; low = z5 >= np.percentile(z5, 75); ant = p5[:, 1] <= np.percentile(p5[:, 1], 25)
+        si = float(np.mean(p0[low, 0] - p5[low, 0])); ap = float(np.mean(p5[ant, 1] - p0[ant, 1])); LMK[c] = dict(si_lower_mm=round(si, 2), ap_front_mm=round(ap, 2), si_per_L=round(si / (d["dV"][0] / 1000.0), 2), ap_per_L=round(ap / (d["dV"][0] / 1000.0), 2))
+        res["per_case"][c].update({"landmark_" + k: v for k, v in LMK[c].items()})
+    sil = np.array([LMK[c]["si_per_L"] for c in CASES]); apl = np.array([LMK[c]["ap_per_L"] for c in CASES])
+    res["T3_type"]["landmark_type"] = dict(per_case=LMK, corr_si_per_L_vs_front_skin_slope=corr(sil, slopes), corr_si_per_L_vs_lower_fraction=corr(sil, t_lo), corr_si_per_L_vs_skin_height=corr(sil, hm), corr_ap_per_L_vs_front_skin_slope=corr(apl, slopes), corr_ap_per_L_vs_lower_fraction=corr(apl, t_lo),
+                                           corr_si_per_L_vs_diaphragm_fraction_valid_cases=corr(sil[vm], f_dia[vm]))
+except Exception as e:
+    print("landmark type skipped:", e)
 # type set to a number: does it organize the maps? leading mode of the 10 population maps
 Mst = np.stack([MAPS[c] for c in CASES]); full = np.isfinite(Mst).all(0); Mf = Mst[:, full]; X = Mf - Mf.mean(0); U_, S_, Vt_ = np.linalg.svd(X, full_matrices=False); sc = U_[:, 0] * S_[0]
 res["T3_type"]["map_pca_variance_share"] = [round(float(x), 3) for x in (S_ ** 2 / (S_ ** 2).sum())[:4]]; res["T3_type"]["corr_pc1_score_vs_diaphragm_fraction"] = corr(sc[vm], f_dia[vm]); res["T3_type"]["corr_pc1_score_vs_lower_fraction"] = corr(sc, t_lo); res["T3_type"]["corr_pc1_score_vs_front_skin_slope"] = corr(sc, slopes)

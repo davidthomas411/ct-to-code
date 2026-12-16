@@ -28,15 +28,29 @@ What was run: DIR-Lab 4DCT, 10 cases x 10 phases, CT-native body and lung segmen
 
 ## T3. Breathing type
 
-- Lower fraction of the front-skin volume change (below 50 mm above the lowest lung point, that is the lower thorax, not the abdomen): 0.13 to 0.81. Against the diaphragm fraction from the CT (7 cases): Pearson 0.20, Spearman 0.43, permutation p 0.66.
-- Height of the skin volume change above the lung base against the diaphragm fraction: Pearson -0.69, Spearman -0.71, p 0.08 (95% bootstrap interval -0.98 to 0.14). Front-skin slope against the diaphragm fraction: -0.60 (p 0.15). The direction agrees with physics (patients who breathe more with the diaphragm move the chest skin less per mL), the sample is too small to call it.
-- First principal component of the 10 patient maps holds 72% of their variance; it correlates +0.68 with the front-skin slope (p 0.035) and -0.45 with the diaphragm fraction (p 0.31, 7 cases).
-- Correction made during the test: in an earlier version of the analysis, with cases 9 and 10 included, the same component correlated -0.94 with the diaphragm fraction (p 0.003). Those two cases have the lung base cut by the end of the scan, so their diaphragm fraction (0.17 and -0.10) is wrong. That result was removed.
-- Skin volume change below the lowest lung point is 2% (median) of the diaphragm volume (7 cases), because that region is mostly outside the scan.
+Two internal measures of how much of the lung volume change comes from the diaphragm were tried, and they do not agree with each other (Pearson 0.00, 9 cases):
+- From the lung segmentation: volume swept by the lung base between T50 and a phase (longest vertical run of lung voxels per column, columns near the diaphragm, shifts above 30 mm discarded). It is not robust. Taking the lowest lung voxel instead gave 0.61 to 0.91 in cases 1 to 7; the final version gives 0.33 to 0.67 in cases 1 to 8 and 0.03 and 0.10 in cases 9 and 10, whose lung masks include air below the diaphragm or have broken runs. Case 10 is excluded (lung base at the end of the scan). I do not use this number as a measurement.
+- From the tracked landmarks (300 per case, T00 and T50, 10 cases): inferior motion of the quarter of landmarks that lie lowest at T50, per litre of lung volume change: 21 to 40 mm per litre (median 29). This does not depend on the segmentation.
+
+Skin measures: lower fraction of the front-skin volume change (below 50 mm above the lowest lung point; this is the lower thorax, not the abdomen): 0.21 to 0.81. Height of the skin volume change above the lung base: 16 to 127 mm. Front-skin slope as in T1.
+
+Correlations over cases (Pearson, permutation p, 95% bootstrap interval; none corrected for the number of comparisons made):
+
+| Skin measure | Landmark diaphragm motion per litre (n = 10) | Segmentation diaphragm fraction (n = 9) |
+|---|---|---|
+| Lower fraction | +0.29 (p 0.41) | -0.53 (p 0.14) |
+| Height of skin volume change | -0.61 (p 0.058; -0.92 to -0.01) | +0.24 (p 0.55) |
+| Front-skin slope | -0.37 (p 0.29) | -0.70 (p 0.03; -0.97 to -0.17) |
+
+The sign of the lower-fraction correlation changed between versions of the segmentation measure (+0.20 with 7 cases, -0.53 with 9), so none of these are established. The one pattern that appears in the landmark measure (n = 10) and in both versions of the segmentation measure is that patients with more diaphragm motion per litre have less front-skin motion per millilitre of lung volume (slope -0.37 landmark; -0.60 and -0.70 segmentation), which is the direction physics expects.
+
+First principal component of the 10 patient maps (70% of their variance): +0.59 with the front-skin slope (p 0.07), -0.84 with the segmentation diaphragm fraction (p 0.03, 9 cases; -0.45 in the earlier version with 7 cases). An earlier version of the analysis that took cases 9 and 10 at face value gave -0.94 (p 0.003); that came from their wrong diaphragm fractions and was removed.
+
+Skin volume change in the lower region against the volume swept by the diaphragm, and in the upper region against the rest of the lung volume change (rib cage): 0.12 and 0.13 mL per mL (medians), because the abdominal wall is outside the scan.
 
 ## T4. Do the skin numbers predict the inside better than the mean field?
 
-DIR-Lab 4DCT, T50 to T00, atlas of the lung displacement field in canonical lung coordinates, ridge regression on the numbers below, leave one case out, 300 landmarks (median error mm, median over cases; the training fields are the per-lobe elastic fields, as in `lung_predict.py`):
+DIR-Lab 4DCT, T50 to T00, atlas of the lung displacement field in canonical lung coordinates (the per-lobe elastic field of each case is the training field, as in `lung_predict.py`), ridge regression on the numbers below, leave one case out, 300 landmarks (median error mm, median over cases):
 
 | Regressors | Error (mm) | Cases lower than the mean field |
 |---|---|---|
@@ -44,18 +58,19 @@ DIR-Lab 4DCT, T50 to T00, atlas of the lung displacement field in canonical lung
 | Mean field of the other cases | 3.45 | |
 | Lung volume ratio (as before) | 3.24 | 6 |
 | Front-skin volume change only | 3.75 | 4 |
-| Skin volume and lower fraction (type) | 4.05 | 3 |
-| Lung volume and lower fraction | 3.79 | 6 |
-| Lung volume and diaphragm fraction (from the CT) | 4.04 | 6 |
+| Skin volume and lower fraction (type from the skin) | 3.90 | 3 |
+| Lung volume and lower fraction | 3.54 | 7 |
+| Lung volume and landmark diaphragm motion per litre (type from the inside) | 3.42 | 7 |
+| Skin volume and landmark diaphragm motion per litre | 3.99 | 3 |
 
-The skin volume and the type do not improve the internal field over the mean field, with 9 training cases per fold.
+With 9 training cases per fold, neither the skin volume nor the type improves on the mean field (3.45 mm) or on the lung volume ratio (3.24 mm).
 
 ## What this supports and what it does not
 
-Supported: within a patient, the front skin moves in proportion to lung volume (R2 0.88 for the full pattern, 0.98 for its volume). A patient-specific calibration from one 4DCT turns surface volume into lung volume with about 11% of range error in this set.
-Not supported: a single surface-to-volume constant for all patients (32% of range error); a skin-derived breathing type that tracks the diaphragm fraction (7 cases, no significant correlation); skin numbers that predict the internal field better than the mean field.
-Not testable here: the abdominal wall, which is where most of the volume change appears. The scans end within 32 mm of the lung base.
-Not checked: whether the front band misses a relevant lateral contribution in cases 1 to 7 (only cases 8 to 10 show the whole body width); the effect of the 80 mm band width; the skin at the sides and the back.
+Supported: within a patient, the front skin moves in proportion to lung volume (R2 0.88 for the full pattern, 0.98 for its volume). A calibration of the individual patient from one 4DCT turns surface volume into lung volume with about 11% of range error in this set.
+Not supported: one surface-to-volume constant for all patients (32% of range error); a skin-derived breathing type that tracks diaphragm versus chest breathing (no correlation is stable across the two measures of the diaphragm); skin numbers that predict the internal field better than the mean field.
+Not testable here: the abdominal wall, where most of the volume change must appear. The scans end within 32 mm of the lung base.
+Not checked: whether the front band misses a relevant lateral contribution in cases 1 to 7 (only cases 8 to 10 show the whole body width); the effect of the 80 mm band width; the skin at the sides and the back; whether CT-native lung masks are accurate in cases 9 and 10.
 
 ## 4D-Lung (20 patients, abdomen included)
 
