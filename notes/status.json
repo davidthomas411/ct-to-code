@@ -84,9 +84,9 @@
      "evidence": "commit 694f029; README sections of that branch"
     },
     {
-     "status": "Positive",
+     "status": "Mixed",
      "item": "Density-dependent E (E ~ density^n)",
-     "result": "Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm",
+     "result": "Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm. On 4DCT (tidal strain) it does not replicate: n = -2 gives 2.54 mm against 2.27 homogeneous, leave-one-case-out picks n = 0 in every fold; the effect is so far a COPDgene finding",
      "evidence": "notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json"
     },
     {
@@ -122,36 +122,31 @@
    "items": [
     {
      "order": "1",
-     "item": "Density-dependent E on the 4DCT cases (needs the exhale CT path there); check that n = -2 holds at tidal strain",
+     "item": "Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over)",
      "needs": "Code only"
     },
     {
      "order": "2",
-     "item": "Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (held-out cases or 4DCT)",
-     "needs": "Code only"
-    },
-    {
-     "order": "3",
      "item": "Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline",
      "needs": "Code only"
     },
     {
-     "order": "4",
+     "order": "3",
      "item": "100-scan batch run for failure rate and timing",
      "needs": "GPU server access (you)"
     },
     {
-     "order": "5",
+     "order": "4",
      "item": "4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines",
      "needs": "Download of the 4DCT series; code"
     },
     {
-     "order": "6",
+     "order": "5",
      "item": "Tumor displacement: physics against location regression on 4D-Lung",
      "needs": "Item 5"
     },
     {
-     "order": "7",
+     "order": "6",
      "item": "Fix case 10 skeleton failure; sample and check phantoms from the population model",
      "needs": "Code only"
     }

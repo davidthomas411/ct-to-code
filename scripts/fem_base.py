@@ -1,6 +1,6 @@
 """FEM per-lobe sliding motion (motion_elastic.py) as a base field for the learned correction.
 
-Usage: [NU=0.30] [EXP_N=0] [TAG=suffix] python scripts/fem_base.py CASE [CASE ...]      EXP_N: E per element proportional to (exhale density / lobe median density)^EXP_N, density = (1000 + HU) / 1000 (COPDgene only); 0 is homogeneous      NU: Poisson ratio of the lung body; TAG: suffix for the output names (default none)
+Usage: [NU=0.30] [EXP_N=0] [TAG=suffix] python scripts/fem_base.py CASE [CASE ...]      EXP_N: E per element proportional to (exhale density / lobe median density)^EXP_N, density = (1000 + HU) / 1000 of the exhale CT (COPDgene working grid, or the 4DCT T50 CT under TS4D/ct); 0 is homogeneous      NU: Poisson ratio of the lung body; TAG: suffix for the output names (default none)
 Each lobe is a Q1 hexahedral linear-elastic body (Poisson ratio 0.3, 3x coarser than the working grid) whose boundary slides onto the inhale lobe surface (observed inhale lobe masks);
 lobes slide against each other. Writes results/lm_copd_NN_fem_per_lobe.npz (u in mm on the coarse grid, filled outside the lobes by the nearest value) and results/fem_copd_NN.json.
 """
@@ -23,7 +23,7 @@ def elem_scale_from_ct(me, f):
 
 
 for case in [int(a) for a in sys.argv[1:]]:
-    if EXP_N and KIND == "copd": CT_E = sitk.GetArrayFromImage(sitk.ReadImage(f"{DIBH}/data/copd_ds/copd_{case:02d}_exp.nii.gz")).astype(np.float32)
+    if EXP_N: CT_E = sitk.GetArrayFromImage(sitk.ReadImage(f"{DIBH}/data/copd_ds/copd_{case:02d}_exp.nii.gz" if KIND == "copd" else f"{TS4D}/ct/case{case:02d}_T50.nii.gz")).astype(np.float32)
     t0 = time.time(); c_ = f"copd_{case:02d}" if KIND == "copd" else f"d4_case{case:02d}"; pe, pi = load_landmarks(case) if KIND == "copd" else Case(case, "d4").landmarks(); Le, Li = {}, {}
     pe_dir, pi_dir = (f"{DIBH}/seg_copd/{c_}_exp", f"{DIBH}/seg_copd/{c_}_insp") if KIND == "copd" else (f"{TS4D}/seg/case{case:02d}_T50", f"{TS4D}/seg/case{case:02d}_T00")
     for l in LOBES:
@@ -33,7 +33,7 @@ for case in [int(a) for a in sys.argv[1:]]:
         me = Le[l][::f, ::f, ::f]
         if me.sum() < 20 or Li[l].sum() < 20: continue
         es = None
-        if EXP_N and KIND == "copd":
+        if EXP_N:
             es = elem_scale_from_ct(me, f)
         mesh = VoxelElasticMesh(me, spc, E=1.0, nu=NU, elem_scale=es); ul = solve_iterative_sliding_sdf(mesh, Li[l], SP, n_outer=8, w_norm=80.0, w_tang=0.1)
         ijk = np.argwhere(me); u_c[tuple(ijk.T)] = mesh.interp_points(ul, ijk * spc); cov |= me

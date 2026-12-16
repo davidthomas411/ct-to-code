@@ -18,7 +18,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Done | Population model, first version | 9 cases, 4,370 numbers, PCA; held-out error falls most for vessel summary and skin, little for lungs; no sampling or realism test | results/population_pca2.json |
 | Done | Literature and planning notes | Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot) | notes/*.md |
 | Done | Merged agy branch (6412469, 5616ab7) | Physical vessel brightness; whole-body CT rendering R2 0.906 on T00 and 0.881 held-out T50 (4DCT, fitted on T00); WEPL median error 1.20 mm; held-out hysteresis test (airflow term wins 9 of 10 cases); surrogate-to-3D-motion 8.46 to 3.72 mm. Their numbers were not rerun here | commit 694f029; README sections of that branch |
-| Positive | Density-dependent E (E ~ density^n) | Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm | notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json |
+| Mixed | Density-dependent E (E ~ density^n) | Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm. On 4DCT (tidal strain) it does not replicate: n = -2 gives 2.54 mm against 2.27 homogeneous, leave-one-case-out picks n = 0 in every fold; the effect is so far a COPDgene finding | notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json |
 | Mixed | Stronger competitor: TPS-ICP surface registration | COPDgene 5.36 mm against 5.77 homogeneous elastic (ICP lower in 7 of 10); 4DCT equal at 2.30; the earlier 1 mm advantage was against the weak radial competitor only. Elastic n = -2 (4.81) beats ICP in 7 of 10, margin 0.37 mm, both choices made on the same cases | notes/physical_parameters.md section 8; results/tps_icp_*.json |
 | Positive | Poisson ratio at tidal strain; bounded fit | 4DCT: nu 0.30 2.27, 0.40 2.29, 0.45 2.50 mm (literature nu costs nothing at tidal strain; costs 0.75 mm on COPDgene). Literature-bounded fit (nu 0.40, n = -2) 5.53 mm against 4.81 unrestricted | notes/physical_parameters.md section 9 |
 
@@ -32,13 +32,12 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 
 | Order | Item | Needs |
 |---|---|---|
-| 1 | Density-dependent E on the 4DCT cases (needs the exhale CT path there); check that n = -2 holds at tidal strain | Code only |
-| 2 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (held-out cases or 4DCT) | Code only |
-| 3 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
-| 4 | 100-scan batch run for failure rate and timing | GPU server access (you) |
-| 5 | 4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines | Download of the 4DCT series; code |
-| 6 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
-| 7 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
+| 1 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
+| 2 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
+| 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
+| 4 | 4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines | Download of the 4DCT series; code |
+| 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
+| 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
 
 ## Needs you
 

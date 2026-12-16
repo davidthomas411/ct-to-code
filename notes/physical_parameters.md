@@ -150,3 +150,10 @@ Non-rigid ICP of each exhale lobe surface to the inhale lobe surface with thin-p
 - At tidal strain a literature Poisson ratio (0.40) costs nothing; on COPDgene (volume ratio 1.25 to 2.06) it costs 0.75 mm (5.77 to 6.52). This agrees with a finite-strain explanation (linear elasticity is a small-strain law) but does not prove it.
 - Bounded fit on COPDgene, parameters restricted to nu in [0.40, 0.45] and n in [-3, -1]: best is nu = 0.40, n = -2 at 5.53 mm; unrestricted (nu down to 0.30): 4.81 mm. The restriction costs 0.72 mm on COPDgene and about 0.02 mm at nu = 0.40 on 4DCT (n = -2 was not run on 4DCT).
 - Leave-one-case-out choice of n selects -2 in every fold at both Poisson ratios.
+
+### Density-dependent E on the 4DCT cases (tidal breathing, T50 to T00, 10 cases; `KIND=d4`, density from the T50 CT)
+
+Median of case medians, mm: n = 0: 2.27; n = -1: 2.40; n = -2: 2.54; n = -3: 2.68 (nu 0.30). With nu = 0.40: n = 0: 2.29; n = -2: 2.67. n = -2 is better than n = 0 in 3 of 10 cases (mean change +0.12 mm worse); leave-one-case-out selection of n picks 0 in every fold. Elastic n = -2 is lower than TPS-ICP (2.30) in 2 of 10 cases.
+- The improvement seen on COPDgene (5.77 to 4.81 mm at n = -2) does not appear at tidal strain on 4DCT; the heterogeneous model is slightly worse there.
+- Possible reasons, not tested: strong regional differences in inflation and in tissue state in the COPDgene breath-holds (volume ratio 1.25 to 2.06, COPD cohort) that a density-based stiffness absorbs, against small, nearly uniform tidal strain; cohort differences (COPD against lung cancer patients); the 4DCT floor of about 1.5 mm leaves little room.
+- The density exponent is therefore a COPDgene finding so far, not a general one. A physical reading (moduli rising with inflation) predicts an effect that grows with strain; the two datasets are consistent with that but differ in cohort as well as strain, so this is not a test of it.
