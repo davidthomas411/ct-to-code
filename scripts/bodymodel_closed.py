@@ -53,9 +53,9 @@ def extract_closed_contour(slice_mask, sp_yx, n_samp=256):
     u = np.linspace(0, s[-1], n_samp, endpoint=False)
     py = np.interp(u, s, pts_c[:, 0])
     px = np.interp(u, s, pts_c[:, 1])
-    # Phase-align start point s=0 to rightmost (+x) point nearest centroid y so knots interpolate smoothly!
+    # Phase-align start point s=0 to rightmost (+x) point nearest centroid y (use abs(arctan2) to avoid 0/2*pi wrap cliff!)
     cy, cx = py.mean(), px.mean()
-    ang = np.mod(np.arctan2(py - cy, px - cx), 2 * np.pi)
+    ang = np.abs(np.arctan2(py - cy, px - cx))
     i0 = int(np.argmin(ang))
     py = np.roll(py, -i0)
     px = np.roll(px, -i0)
@@ -104,7 +104,9 @@ def render_closed(knots, M, shape, sp, n_eval=256):
         py = (B @ cy) / sp[1]
         px = (B @ cx) / sp[2]
         rr, cc = skpoly(py, px, shape[1:])
-        out[sl, rr, cc] = True
+        sl_m = np.zeros(shape[1:], dtype=bool)
+        sl_m[rr, cc] = True
+        out[sl] = ndi.binary_fill_holes( ndi.binary_closing(sl_m, iterations=1) )
     return out
 
 

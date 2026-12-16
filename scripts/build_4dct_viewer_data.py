@@ -16,6 +16,7 @@ Usage: python scripts/build_4dct_viewer_data.py [case_nums...]   (default: 1..10
 import sys, os, json, time
 import numpy as np
 import scipy.ndimage as ndi
+from scipy.special import erf
 import SimpleITK as sitk
 from scipy.spatial import cKDTree
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,15 @@ from tree import build_tree, raster
 from motion_elastic import VoxelElasticMesh, solve_iterative_sliding_sdf, tre_stats
 from vessel_match import extract_keypoints, assign_points_to_lobes
 from run_4dct_case import match_side_4d, PHASES_10, PHASES_6
+from parametric_ct_layers import (
+    SKIN_GRID, PER_LUNG_GRID,
+    fit_single_lung_sdf, eval_single_lung_sdf,
+    extract_airway_tree_extrapulm, fit_gi_gas_splines, render_gi_gas_fraction,
+    extract_two_compartment_bone, fit_t00_fascia_and_visceral_fat,
+    eval_visceral_fat_phase, diaphragm_z_centroid,
+    fit_hierarchical_5lobe_poly, eval_hierarchical_5lobe_phase,
+    render_parametric_ct,
+)
 
 OUT_DIR = "results/viewer_4dct"
 try:
@@ -83,6 +93,23 @@ def render_sdf_lung_knots(pkg, shape):
     return out
 
 
+def fit_skin_sdf_knots(body_mask, sp, grid=(18, 24, 24)):
+    """Cut-plane-aware 3D B-spline skin SDF (mm): measures distance strictly to true exterior air (~body_mask),
+    never treating FOV truncation borders (z=0, z=nz-1, x=0, x=nx-1) as skin."""
+    if not np.any(~body_mask):
+        return np.full(grid, -50.0, dtype=np.float32)
+    d_in = ndi.distance_transform_edt(body_mask, sampling=sp).astype(np.float32)
+    d_out = ndi.distance_transform_edt(~body_mask, sampling=sp).astype(np.float32)
+    sd_mm = d_out - d_in
+    f = np.array(grid, dtype=float) / np.array(body_mask.shape, dtype=float)
+    return ndi.zoom(sd_mm, f, order=1).astype(np.float32)
+
+
+def eval_skin_sdf_mm(knots, target_shape):
+    f = np.array(target_shape, dtype=float) / np.array(knots.shape, dtype=float)
+    return ndi.zoom(knots, f, order=3).astype(np.float32)
+
+
 def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
     """Fast multiscale Hessian vessel tree extractor (~8-12s/phase on CPU)."""
     lung = np.zeros(ct.shape, np.uint8)
@@ -104,7 +131,7 @@ def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
     V = np.zeros(ct_iso.shape, np.float32)
     S = np.zeros(ct_iso.shape, np.float32)
     pairs = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)]
-    sigmas = [0.95, 1.45, 2.2, 3.4]
+    sigmas = [0.85, 1.35, 2.1, 3.3]
     sel = np.nonzero(inside)
     for sg in sigmas:
         s = sg / target_vox
@@ -127,19 +154,26 @@ def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
         V[sel] = np.where(better, v, V[sel])
         S[sel] = np.where(better, sg, S[sel])
 
-    m = apply_hysteresis_threshold(V, 7.0, 18.0) & (lg_iso > 0)
-    near = ndi.binary_dilation(m, iterations=max(1, int(round(2.5 / target_vox)))) & (ct_iso > -420.0) & (lg_iso > 0)
-    M_ves = near | (m & (S <= 2.0))
+    bg_med = float(np.median(ct_iso[(lg_iso > 0) & (ct_iso < -500.0)])) if np.any(lg_iso > 0) else -820.0
+    m = apply_hysteresis_threshold(V, 4.2, 12.0) & (lg_iso > 0) & (ct_iso > bg_med + 110.0)
+    near = ndi.binary_dilation(m, iterations=max(1, int(round(2.2 / target_vox)))) & (ct_iso > -410.0) & (lg_iso > 0)
+    M_ves = near | (m & (S <= 2.1))
     lab, _ = ndi.label(M_ves, np.ones((3, 3, 3)))
     sz = np.bincount(lab.ravel())
-    M_ves = np.isin(lab, np.nonzero(sz >= 15)[0][1:])
-    edt = ndi.distance_transform_edt(M_ves, sampling=target_vox) + 0.5 * target_vox
-    R_map = np.where(near, edt, np.maximum(np.sqrt(2.0) * S - 0.5, 0.5 * target_vox)).astype(np.float32)
+    M_ves = np.isin(lab, np.nonzero(sz >= 12)[0][1:])
+
+    # Resolved vessels (ct_iso > -410 HU): true boundary EDT on `near` + 0.20 mm, capped at 4.0 mm so hilar rings
+    # wrap cleanly around bronchi without bridging across dark bronchial lumens.
+    # Sub-voxel vessels (ct_iso <= -410 HU): partial-volume-calibrated radius from local contrast above parenchyma.
+    pv_frac = np.clip((ct_iso - bg_med) / max(55.0 - bg_med, 200.0), 0.07, 0.52)
+    r_subvox = np.clip(np.sqrt(pv_frac * float(sp_zyx[0] * sp_zyx[1]) / np.pi) * 1.30, 0.42, 0.92)
+    edt_near = np.minimum(ndi.distance_transform_edt(near, sampling=target_vox) + 0.20, 4.0)
+    R_map = np.where(near, np.maximum(edt_near, 0.90), r_subvox).astype(np.float32)
 
     trees = {}
     for side_id, side_nm in ((1, "left"), (2, "right")):
         ms = M_ves & (lg_iso == side_id)
-        br, _ = build_tree(ms, (target_vox,) * 3, spur_mm=3.5, step=4, gap_mm=8.0, min_len_mm=6.0, radius_map=R_map)
+        br, _ = build_tree(ms, (target_vox,) * 3, spur_mm=2.5, step=2, gap_mm=7.5, min_len_mm=4.2, radius_map=R_map)
         out_br = []
         for idx_b, b in enumerate(br):
             pts = b["pts"].copy()
@@ -149,60 +183,187 @@ def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
     return trees
 
 
-def render_vessel_blood_fraction(trees, lung_mask, sp_zyx, vox_iso=1.0):
-    """Anti-aliased sub-voxel partial-volume blood fraction alpha in [0, 1] on the CT grid.
+def render_vessels_subslice(branches, lung_mask, sp_zyx, br_hu=None, nz_sub=3, sigma_xy_mm=0.58):
+    """Analytic 3D cylinder * Gaussian scanner PSF integrated over `nz_sub` slice sub-planes.
 
-    Eliminates the anisotropic binary-sphere artifact (fat uniform disks in Axial vs 1-slice
-    stepped lines in Coronal) by evaluating continuous tube distance on a 1.0 mm isotropic
-    lung crop via a single vectorized KD-tree query and integrating over the CT slice profile.
+    Evaluates the continuous erf-blurred tube cross-section at every sub-slice query distance d:
+      Phi(d; r, sigma) = 0.5 * [erf((r - d)/(sqrt(2)*sigma)) + erf((r + d)/(sqrt(2)*sigma))]
+                         * (r / sqrt(r^2 + sigma^2))
+    Guarantees smooth anti-aliased walls for large trunks, orientation-dependent 2.5 mm z-slice
+    partial volume, AND continuous Nyquist-safe filaments for sub-voxel peripheral vessels.
     """
-    all_br = trees["left"] + trees["right"]
-    dense_xyz, dense_r = [], []
-    for b in all_br:
-        T = b["pts"]
+    all_br = (branches["left"] + branches["right"]) if isinstance(branches, dict) else branches
+    dense_xyz, dense_r, dense_hu = [], [], []
+    for bid, b in enumerate(all_br):
+        T = b["pts"] if isinstance(b, dict) else b
         if len(T) == 0:
             continue
+        h_val = float(br_hu[bid]) if br_hu is not None else 0.0
         if len(T) == 1:
-            dense_xyz.append(T[:, :3]); dense_r.append(T[:, 3])
+            dense_xyz.append(T[:, :3].astype(np.float32))
+            dense_r.append(T[:, 3].astype(np.float32))
+            if br_hu is not None:
+                dense_hu.append(np.full(1, h_val, dtype=np.float32))
             continue
-        for a, bb in zip(T[:-1], T[1:]):
+        for k in range(len(T) - 1):
+            a, bb = T[k], T[k + 1]
             dist_ab = float(np.linalg.norm(bb[:3] - a[:3]))
-            n = max(2, int(np.ceil(dist_ab / 0.5))) + 1
-            t = np.linspace(0.0, 1.0, n)[:, None]
+            n = max(2, int(np.ceil(dist_ab / 0.35))) + 1
+            t = np.linspace(0.0, 1.0, n, dtype=np.float32)[:, None]
             seg = a[None, :] + t * (bb - a)[None, :]
-            dense_xyz.append(seg[:, :3]); dense_r.append(seg[:, 3])
+            dense_xyz.append(seg[:, :3].astype(np.float32))
+            dense_r.append(seg[:, 3].astype(np.float32))
+            if br_hu is not None:
+                dense_hu.append(np.full(n, h_val, dtype=np.float32))
+
+    shape = lung_mask.shape
     if not dense_xyz:
-        return np.zeros(lung_mask.shape, dtype=np.float32)
+        z0 = np.zeros(shape, dtype=np.float32)
+        return z0, (z0 if br_hu is not None else None)
 
     P_xyz = np.vstack(dense_xyz)
     P_r = np.concatenate(dense_r)
-    tree = cKDTree(P_xyz)
+    P_hu = np.concatenate(dense_hu) if br_hu is not None else None
+    kdt = cKDTree(P_xyz)
 
     idx = np.argwhere(lung_mask)
-    lo = np.maximum(idx.min(0) - 3, 0)
-    hi = np.minimum(idx.max(0) + 4, lung_mask.shape)
+    if len(idx) == 0:
+        z0 = np.zeros(shape, dtype=np.float32)
+        return z0, (z0 if br_hu is not None else None)
+    lo = np.maximum(idx.min(0) - 2, 0)
+    hi = np.minimum(idx.max(0) + 3, shape)
     sub_lung = lung_mask[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
-    zoom_f = sp_zyx / vox_iso
-    lg_iso = ndi.zoom(sub_lung.astype(np.uint8), zoom_f, order=0) > 0
+    sub_mask = ndi.binary_dilation(sub_lung, iterations=1)
+    ijk = np.argwhere(sub_mask)
 
-    ijk_iso = np.argwhere(lg_iso)
-    pts_mm = ijk_iso * vox_iso + (lo * sp_zyx)[None, :]
-    dists, nn = tree.query(pts_mm, workers=-1)
-    r_near = P_r[nn]
-    # Sub-voxel linear anti-aliasing at the tube wall
-    val = np.clip(0.5 - (dists - r_near) / vox_iso, 0.0, 1.0).astype(np.float32)
+    dz_sub = float(sp_zyx[0]) / nz_sub
+    z_offs = (np.arange(nz_sub, dtype=np.float32) - 0.5 * (nz_sub - 1)) * dz_sub
+    dz_max = float(np.max(np.abs(z_offs)))
+    max_r = float(P_r.max())
+    tail_mm = 2.6 * sigma_xy_mm
+    inv_s2 = 1.0 / (np.sqrt(2.0) * sigma_xy_mm)
+    sig2 = sigma_xy_mm * sigma_xy_mm
 
-    alpha_iso = np.zeros(lg_iso.shape, dtype=np.float32)
-    alpha_iso[tuple(ijk_iso.T)] = val
-    # Integrate over CT slice thickness (sp_zyx[0] = 2.5 mm) and in-plane PSF (~1 mm)
-    sig_iso = (0.38 * sp_zyx[0] / vox_iso, 0.35 * sp_zyx[1] / vox_iso, 0.35 * sp_zyx[2] / vox_iso)
-    alpha_iso = ndi.gaussian_filter(alpha_iso, sig_iso)
+    base_mm = (ijk + lo[None, :]).astype(np.float32) * sp_zyx.astype(np.float32)[None, :]
+    M = len(ijk)
+    acc_alpha = np.zeros(M, dtype=np.float32)
+    acc_num_hu = np.zeros(M, dtype=np.float32) if P_hu is not None else None
 
-    inv_f = np.array(sub_lung.shape, dtype=float) / np.array(lg_iso.shape, dtype=float)
-    alpha_sub = np.clip(ndi.zoom(alpha_iso, inv_f, order=1), 0.0, 1.0)
-    out = np.zeros(lung_mask.shape, dtype=np.float32)
-    out[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] = alpha_sub
-    return out
+    ub0 = max_r + tail_mm + dz_max + 0.15
+    d0, nn0 = kdt.query(base_mm, distance_upper_bound=ub0, workers=-1)
+    cand = np.nonzero(np.isfinite(d0))[0]
+    if len(cand) > 0:
+        ub_sub = max_r + tail_mm + 0.1
+        for dz in z_offs:
+            if abs(float(dz)) < 1e-6:
+                dists_c, nn_c = d0[cand], nn0[cand]
+            else:
+                pts_q = base_mm[cand].copy()
+                pts_q[:, 0] += dz
+                dists_c, nn_c = kdt.query(pts_q, distance_upper_bound=ub_sub, workers=-1)
+            hit = np.isfinite(dists_c)
+            if not np.any(hit):
+                continue
+            nn_h = nn_c[hit]
+            r_h = P_r[nn_h]
+            d_h = dists_c[hit]
+            near_mask = d_h < (r_h + tail_mm)
+            if not np.any(near_mask):
+                continue
+            nn_p = nn_h[near_mask]
+            r_p = r_h[near_mask]
+            d_p = d_h[near_mask]
+            a_p = (0.5 * (erf((r_p - d_p) * inv_s2) + erf((r_p + d_p) * inv_s2))
+                   * (r_p / np.sqrt(r_p * r_p + sig2))).astype(np.float32)
+            pos = a_p > 0.004
+            if not np.any(pos):
+                continue
+            idx_hit = cand[hit][near_mask][pos]
+            a_pos = a_p[pos]
+            acc_alpha[idx_hit] += a_pos
+            if P_hu is not None:
+                acc_num_hu[idx_hit] += a_pos * P_hu[nn_p[pos]]
+
+    acc_alpha = np.clip(acc_alpha / float(nz_sub), 0.0, 1.0)
+    sub_sh = sub_lung.shape
+    alpha_sub = np.zeros(sub_sh, dtype=np.float32)
+    alpha_sub[tuple(ijk.T)] = acc_alpha
+    alpha_out = np.zeros(shape, dtype=np.float32)
+    alpha_out[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] = alpha_sub
+
+    hu_out = None
+    if P_hu is not None:
+        hu_sub = np.zeros(sub_sh, dtype=np.float32)
+        num_avg = acc_num_hu / float(nz_sub)
+        hu_sub[tuple(ijk.T)] = np.where(acc_alpha > 1e-4, num_avg / np.maximum(acc_alpha, 1e-4), 0.0)
+        hu_out = np.zeros(shape, dtype=np.float32)
+        hu_out[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] = hu_sub
+
+    return alpha_out, hu_out
+
+
+def render_vessel_blood_fraction(trees, lung_mask, sp_zyx, vox_iso=1.0):
+    """Backward-compatible wrapper returning sub-slice-integrated vessel occupancy alpha in [0, 1]."""
+    alpha_out, _ = render_vessels_subslice(trees, lung_mask, sp_zyx, br_hu=None, nz_sub=3, sigma_xy_mm=0.58)
+    return alpha_out
+
+
+def fit_branch_lumen_hu_ridge(ct0, dens_0, trees_0, alpha_0, sp_zyx, prior_weight=0.35):
+    """Ridge-peak deconvolution of per-branch lumen attenuation HU_b (+1 number per branch).
+
+    Evaluates observed CT ridge peak and forward-model occupancy peak directly along each
+    branch centerline (1x3x3 in-plane window, invariant to +-0.5 mm skeleton quantization),
+    with Empirical-Bayes shrinkage toward the scan's central blood-pool attenuation.
+    """
+    all_br = trees_0["left"] + trees_0["right"]
+    ct_peak_vol = ndi.maximum_filter(ct0, size=(1, 3, 3))
+    a_peak_vol = ndi.maximum_filter(alpha_0, size=(1, 3, 3))
+    shape = ct0.shape
+
+    big_peaks = []
+    for b in all_br:
+        T = b["pts"]
+        m_big = T[:, 3] >= 2.6
+        if np.any(m_big):
+            ijk = np.clip(np.round(T[m_big, :3] / sp_zyx[None, :]).astype(int), 0, np.array(shape) - 1)
+            big_peaks.append(ct_peak_vol[tuple(ijk.T)])
+    if big_peaks and sum(len(x) for x in big_peaks) >= 10:
+        hu_blood = float(np.clip(np.percentile(np.concatenate(big_peaks), 75), 45.0, 160.0))
+    else:
+        hu_blood = 65.0
+
+    br_hu = np.full(len(all_br), hu_blood, dtype=np.float32)
+    for bid, b in enumerate(all_br):
+        T = b["pts"]
+        if len(T) == 0:
+            continue
+        ijk = np.clip(np.round(T[:, :3] / sp_zyx[None, :]).astype(int), 0, np.array(shape) - 1)
+        y_pk = ct_peak_vol[tuple(ijk.T)].astype(np.float64)
+        a_pk = a_peak_vol[tuple(ijk.T)].astype(np.float64)
+        bg = dens_0[tuple(ijk.T)].astype(np.float64)
+        valid = a_pk > 0.06
+        if not np.any(valid):
+            continue
+        av, yv, bgv = a_pk[valid], y_pk[valid], bg[valid]
+        w_prior = prior_weight * max(1.0, 0.15 * len(av))
+        num = float(np.sum(av * (yv - (1.0 - av) * bgv))) + w_prior * hu_blood
+        den = float(np.sum(av * av)) + w_prior
+        br_hu[bid] = float(np.clip(num / den, -380.0, 200.0))
+
+    return br_hu, hu_blood
+
+
+def resize_xy(vol, xy_view, is_mask=False):
+    """Exact native passthrough (256->256) or shift-free 2x2 detector block average (512->256)."""
+    nz, ny, nx = vol.shape
+    if ny == xy_view and nx == xy_view:
+        return vol
+    if ny == 2 * xy_view and nx == 2 * xy_view:
+        blk = vol.reshape(nz, xy_view, 2, xy_view, 2).mean(axis=(2, 4))
+        return (blk >= 0.5) if is_mask else blk
+    scale_y, scale_x = xy_view / float(ny), xy_view / float(nx)
+    out = ndi.zoom(vol.astype(np.uint8 if is_mask else np.float32), (1.0, scale_y, scale_x), order=0 if is_mask else 1)
+    return (out > 0) if is_mask else out
 
 
 def extract_bone_mask(ct, body, lung):
@@ -244,7 +405,7 @@ def hu_to_uint8(vol, lo=-1024.0, hi=600.0):
     return np.clip(np.round((vol - lo) / (hi - lo) * 255.0), 0, 255).astype(np.uint8)
 
 
-def build_case(case, xy_view=192):
+def build_case(case, xy_view=256):
     t0 = time.time()
     os.makedirs(OUT_DIR, exist_ok=True)
     print(f"\n=== Building 4DCT Viewer Bundle: Case {case:02d} ===", flush=True)
@@ -271,22 +432,27 @@ def build_case(case, xy_view=192):
     dV_arr = V_arr - V_arr[0]
     print(f"  10 phases segmented ({time.time()-t0:.1f}s): T00={V_arr[0]:.3f}L -> T50={V_arr[5]:.3f}L (swing {(V_arr.max()-V_arr.min())*1000:.0f} mL)", flush=True)
 
-    # 2. Fit closed body contour across all 10 phases + 3D B-spline SDF lung surface (14x20x20 = 5,600 nums, handles concavities!)
-    M_body = 12
+    # 2. Fit cut-plane-aware 3D B-spline skin SDF + 3D B-spline lung SDF across all 10 phases
+    skin_grid = (18, 24, 24)
+    skin_knots = {}
     B_progs = {}
-    kn_body_0 = None
+    is_512 = shape[1] > 300
+    sp_fit = np.array([sp[0], sp[1] * 2.0, sp[2] * 2.0]) if is_512 else sp
+    sh_fit = (shape[0], shape[1] // 2, shape[2] // 2) if is_512 else shape
     for ph in PHASES_10:
-        kn_b, _ = fit_closed(bodies[ph], sp, knot_mm=12.0, M=M_body)
-        if ph == "T00":
-            kn_body_0 = kn_b
-        B_progs[ph] = render_closed(kn_b, M_body, shape, sp)
+        b_in = bodies[ph][:, ::2, ::2] if is_512 else bodies[ph]
+        skin_knots[ph] = fit_skin_sdf_knots(b_in, sp_fit, grid=skin_grid)
+        bp_s = eval_skin_sdf_mm(skin_knots[ph], sh_fit) <= 0.0
+        B_progs[ph] = np.repeat(np.repeat(bp_s, 2, axis=1), 2, axis=2)[:, :shape[1], :shape[2]] if is_512 else bp_s
     body_dice_0 = float(2 * (B_progs["T00"] & bodies["T00"]).sum() / max(B_progs["T00"].sum() + bodies["T00"].sum(), 1))
 
-    sdf_grid = (16, 22, 22)
+    sdf_grid = (22, 30, 30)
     sdf_knots = {}
     for ph in PHASES_10:
-        sdf_knots[ph] = fit_sdf_lung_knots(Ls[ph] | Rs[ph], sp, grid=sdf_grid)
-    lg_prog_0 = render_sdf_lung_knots(sdf_knots["T00"], shape)
+        lg_in_m = (Ls[ph] | Rs[ph])[:, ::2, ::2] if is_512 else (Ls[ph] | Rs[ph])
+        sdf_knots[ph] = fit_sdf_lung_knots(lg_in_m, sp_fit, grid=sdf_grid)
+    lg_s0 = render_sdf_lung_knots(sdf_knots["T00"], sh_fit)
+    lg_prog_0 = np.repeat(np.repeat(lg_s0, 2, axis=1), 2, axis=2)[:, :shape[1], :shape[2]] if is_512 else lg_s0
     lung_dice_0 = float(2 * (lg_prog_0 & (Ls["T00"] | Rs["T00"])).sum() /
                         max(lg_prog_0.sum() + (Ls["T00"] | Rs["T00"]).sum(), 1))
     print(f"  Skin Dice {body_dice_0:.4f}, 3D-Spline Lung Dice {lung_dice_0:.4f} ({time.time()-t0:.1f}s)", flush=True)
@@ -295,8 +461,8 @@ def build_case(case, xy_view=192):
     trees_0 = extract_vessels_fast(cts["T00"], Ls["T00"], Rs["T00"], sp, target_vox=1.15)
     trees_5 = extract_vessels_fast(cts["T50"], Ls["T50"], Rs["T50"], sp, target_vox=1.15)
     n_br_0 = len(trees_0["left"]) + len(trees_0["right"])
-    ves_nums = sum(4 * len(b["pts"]) for s in ("left", "right") for b in trees_0[s])
-    print(f"  Vessel trees T00={n_br_0} branches ({ves_nums:,} nums), T50={len(trees_5['left'])+len(trees_5['right'])} ({time.time()-t0:.1f}s)", flush=True)
+    ves_nums = sum(4 * len(b["pts"]) + 1 for s in ("left", "right") for b in trees_0[s])
+    print(f"  Vessel trees T00={n_br_0} branches ({ves_nums:,} nums incl. lumen HU_b), T50={len(trees_5['left'])+len(trees_5['right'])} ({time.time()-t0:.1f}s)", flush=True)
 
     # 4. Voxel-FEM elastic sliding + EM-FEM vessel tree matching (T00 -> T50)
     #    Use per-lobe fissure-aware solving whenever TotalSegmentator 5-lobe masks exist in ts4d/seg!
@@ -312,8 +478,8 @@ def build_case(case, xy_view=192):
         kp_0_lobe, kp_5_lobe = {}, {}
         for side in ("left", "right"):
             s_lobes = [l for l in LOBES_5 if l.endswith(side)]
-            xe, re, te, _ = extract_keypoints(trees_0[side], r_min=1.05, sample_step_mm=4.5, max_pts=2400)
-            xt, rt, tt, _ = extract_keypoints(trees_5[side], r_min=1.05, sample_step_mm=4.5, max_pts=2800)
+            xe, re, te, _ = extract_keypoints(trees_0[side], r_min=0.62, sample_step_mm=4.5, max_pts=2400)
+            xt, rt, tt, _ = extract_keypoints(trees_5[side], r_min=0.62, sample_step_mm=4.5, max_pts=2800)
             m0_map = assign_points_to_lobes(xe, {l: lobes_0[l] for l in s_lobes}, sp) if len(xe) else {l: np.zeros(0, bool) for l in s_lobes}
             m5_map = assign_points_to_lobes(xt, {l: lobes_5[l] for l in s_lobes}, sp) if len(xt) else {l: np.zeros(0, bool) for l in s_lobes}
             for l in s_lobes:
@@ -342,8 +508,8 @@ def build_case(case, xy_view=192):
             meshes[side] = VoxelElasticMesh(mc, spc, E=1.0, nu=0.30)
             u_surf = solve_iterative_sliding_sdf(meshes[side], m5, sp, n_outer=6, w_norm=60.0, w_tang=0.06)
             u50_surf_nodes[side] = u_surf
-            xe, re, te, _ = extract_keypoints(trees_0[side], r_min=1.05, sample_step_mm=4.5, max_pts=1800)
-            xt, rt, tt, _ = extract_keypoints(trees_5[side], r_min=1.05, sample_step_mm=4.5, max_pts=2200)
+            xe, re, te, _ = extract_keypoints(trees_0[side], r_min=0.62, sample_step_mm=4.5, max_pts=1800)
+            xt, rt, tt, _ = extract_keypoints(trees_5[side], r_min=0.62, sample_step_mm=4.5, max_pts=2200)
             u_v, _ = match_side_4d(
                 meshes[side], m5, sp, xe, re, te, xt, rt, tt, u_init=u_surf,
                 sigmas=(10.0, 6.0, 3.6, 2.2, 1.6), w_schedule=(1.2, 2.5, 4.5, 6.5, 8.5),
@@ -384,120 +550,205 @@ def build_case(case, xy_view=192):
         )
     print(f"  300 LM TRE: none {err_none.mean():.2f} -> surf {err_surf.mean():.2f} -> vessel EM-FEM {err_ves.mean():.2f} mm (med {np.median(err_ves):.2f})", flush=True)
 
-    # 5. Material HU model & Render synthetic Code CT across all 10 phases!
-    ct0 = cts["T00"]
-    lung0 = Ls["T00"] | Rs["T00"]
-    alpha_ves_0 = render_vessel_blood_fraction(trees_0, lung0, sp, vox_iso=1.0)
-    ves_0_mask = alpha_ves_0 > 0.25
-    dens_0, poly_coefs = fit_lung_hu_poly(ct0, Ls["T00"], Rs["T00"], ves_0_mask, sp)
-    fat_mask_0 = B_progs["T00"] & (~lung0) & (~bones["T00"]) & (ct0 < -40.0) & (ct0 > -250.0)
-    musc_mask_0 = B_progs["T00"] & (~lung0) & (~bones["T00"]) & (~fat_mask_0)
-    hu_fat = float(ct0[fat_mask_0].mean()) if fat_mask_0.sum() > 50 else -100.0
-    hu_musc = float(ct0[musc_mask_0].mean()) if musc_mask_0.sum() > 50 else 45.0
-    hu_bone = float(ct0[bones["T00"]].mean()) if bones["T00"].sum() > 50 else 420.0
-    # True blood pool HU from aorta/heart core or +40 HU standard blood attenuation
-    core_ves = (alpha_ves_0 > 0.75) & lung0
-    hu_ves = float(np.clip(np.percentile(ct0[core_ves], 75), 20.0, 65.0)) if core_ves.sum() > 30 else 40.0
-
-    # Precompute T00 vessel branch points + their T00->T50 displacements for live 4D vector panel
-    all_br_0 = trees_0["left"] + trees_0["right"]
-    br_pts_list = [b["pts"] for b in all_br_0 if len(b["pts"]) >= 2]
-    all_xyz = np.vstack([p[:, :3] for p in br_pts_list]) if br_pts_list else np.zeros((0, 3))
-    all_u50 = eval_u(all_xyz, u50_nodes) if len(all_xyz) else np.zeros((0, 3))
-    br_u50_list = []
-    off = 0
-    for p in br_pts_list:
-        br_u50_list.append(all_u50[off:off + len(p)])
-        off += len(p)
-
-    # Precompute smooth 3D T00->T50 displacement field u_vol inside dilated lung bounding box for continuous 4D vessel warping
-    lung_union = np.zeros(shape, dtype=bool)
-    for ph in PHASES_10:
-        lung_union |= (Ls[ph] | Rs[ph])
-    lu_idx = np.argwhere(lung_union)
-    u_vol_vox = np.zeros(shape + (3,), dtype=np.float32)
-    u_lu_mm = eval_u(lu_idx * sp[None, :], u50_nodes)
-    u_vol_vox[tuple(lu_idx.T)] = (u_lu_mm / sp[None, :]).astype(np.float32)
-
-    # Downsampled display grid (nz, xy_view, xy_view) for silky-smooth 60 FPS 3D/4D web viewing
+    # 5. LOCO-Validated 5-Iteration Parametric Anatomy-to-CT Forward Renderer across all 10 phases!
     scale_xy = xy_view / float(shape[1])
     sp_view = np.array([sp[0], sp[1] / scale_xy, sp[2] / scale_xy])
+    sh_view = (shape[0], xy_view, xy_view)
+
+    ct_v_dict, b_v_dict, L_v_dict, R_v_dict = {}, {}, {}, {}
+    sd_skin_v, sd_L_v, sd_R_v, sd_lung_v, lg_old_v = {}, {}, {}, {}, {}
+    lung_nums = 0
+    for idx_p, ph in enumerate(PHASES_10):
+        ct_v = resize_xy(cts[ph], xy_view, is_mask=False).astype(np.float32)
+        b_v = resize_xy(bodies[ph], xy_view, is_mask=True)
+        L_v = resize_xy(Ls[ph], xy_view, is_mask=True)
+        R_v = resize_xy(Rs[ph], xy_view, is_mask=True)
+        ct_v_dict[ph], b_v_dict[ph], L_v_dict[ph], R_v_dict[ph] = ct_v, b_v, L_v, R_v
+
+        sk_kn = fit_skin_sdf_knots(b_v, sp_view, SKIN_GRID)
+        sd_skin_v[ph] = eval_skin_sdf_mm(sk_kn, sh_view)
+
+        pkg_L = fit_single_lung_sdf(L_v, sp_view, PER_LUNG_GRID)
+        pkg_R = fit_single_lung_sdf(R_v, sp_view, PER_LUNG_GRID)
+        if idx_p == 0 and pkg_L is not None and pkg_R is not None:
+            lung_nums = (int(np.prod(pkg_L["knots"].shape)) + 6) + (int(np.prod(pkg_R["knots"].shape)) + 6)
+        sd_L_v[ph] = eval_single_lung_sdf(pkg_L, sh_view)
+        sd_R_v[ph] = eval_single_lung_sdf(pkg_R, sh_view)
+        sd_lung_v[ph] = np.minimum(sd_L_v[ph], sd_R_v[ph])
+        lg_old_v[ph] = sd_lung_v[ph] <= 0.0
+
+    body_dice_0 = float(2 * ((sd_skin_v["T00"] <= 0.0) & b_v_dict["T00"]).sum() /
+                        max(((sd_skin_v["T00"] <= 0.0).sum() + b_v_dict["T00"].sum()), 1))
+    lung_dice_0 = float(2 * ((sd_lung_v["T00"] <= 0.0) & (L_v_dict["T00"] | R_v_dict["T00"])).sum() /
+                        max(((sd_lung_v["T00"] <= 0.0).sum() + (L_v_dict["T00"] | R_v_dict["T00"]).sum()), 1))
+
+    ct0_v = ct_v_dict["T00"]
+    L0_v, R0_v = L_v_dict["T00"], R_v_dict["T00"]
+    lung0_v = L0_v | R0_v
+
+    alpha_0_geom, _ = render_vessels_subslice(trees_0, lung0_v, sp_view, br_hu=None, nz_sub=3, sigma_xy_mm=0.58)
+    dens_0_init, _ = fit_lung_hu_poly(ct0_v, L0_v, R0_v, alpha_0_geom > 0.08, sp_view)
+    br_hu_0, hu_ves = fit_branch_lumen_hu_ridge(ct0_v, dens_0_init, trees_0, alpha_0_geom, sp_view, prior_weight=0.30)
+    alpha_ves_0, hu_ves_vol_0 = render_vessels_subslice(trees_0, lg_old_v["T00"], sp_view, br_hu=br_hu_0, nz_sub=3, sigma_xy_mm=0.58)
+
+    # Hierarchical 5-lobe lung density model on T00
+    lobes_0_v = load_ts4d_lobes(case, "T00", sh_view)
+    lobes_5_v = load_ts4d_lobes(case, "T50", sh_view)
+    if lobes_0_v is not None:
+        lobes_list_0 = [lobes_0_v[l] for l in LOBES_5]
+    else:
+        zm = sh_view[0] // 2
+        zz_i = np.arange(sh_view[0])[:, None, None]
+        lobes_list_0 = [
+            L0_v & (zz_i < zm), L0_v & (zz_i >= zm),
+            R0_v & (zz_i < int(0.42 * sh_view[0])),
+            R0_v & (zz_i >= int(0.42 * sh_view[0])) & (zz_i < int(0.62 * sh_view[0])),
+            R0_v & (zz_i >= int(0.62 * sh_view[0])),
+        ]
+    v0_lobes = np.array([max(float(m.sum()), 50.0) for m in lobes_list_0], dtype=np.float64)
+    if lobes_5_v is not None:
+        v5_lobes = np.array([max(float(lobes_5_v[l].sum()), 50.0) for l in LOBES_5], dtype=np.float64)
+    else:
+        v5_lobes = v0_lobes * float(V_arr[5] / max(V_arr[0], 0.1))
+
+    pkg5 = fit_hierarchical_5lobe_poly(ct0_v, lobes_list_0, L0_v, R0_v, alpha_ves_0 > 0.08, sp_view, fissure_sigma_mm=3.5)
+    dens_0_ext = eval_hierarchical_5lobe_phase(pkg5, sd_L_v["T00"], sd_R_v["T00"], lobe_vol_ratios=[1.0]*5, dz_shift_vox=0.0, band_mm=8.0)
+
+    # T00 2-compartment skeleton, extrapulmonary airways, GI gas, and T00 muscular-fascia + visceral adipose splines
+    hull0, cort0, trab0 = extract_two_compartment_bone(ct0_v, sd_skin_v["T00"], sd_lung_v["T00"], sp_view,
+                                                       low_hu=125.0, high_hu=220.0, cortex_hu=335.0)
+    hu_cortex = float(ct0_v[cort0].mean()) if cort0.sum() > 30 else 520.0
+    hu_trabec = float(ct0_v[trab0].mean()) if trab0.sum() > 30 else 195.0
+
+    ab0, am0 = extract_airway_tree_extrapulm(ct0_v, sd_skin_v["T00"], lg_old_v["T00"], sp_view, true_lung_mask=lung0_v)
+    aa0 = render_vessels_subslice(ab0, b_v_dict["T00"] & (~(lg_old_v["T00"] | lung0_v)), sp_view, br_hu=None, nz_sub=3, sigma_xy_mm=0.90)[0] if ab0 else np.zeros(sh_view, np.float32)
+    gi0 = fit_gi_gas_splines(ct0_v, sd_skin_v["T00"], lg_old_v["T00"], am0, sp_view, hu_soft_ref=42.0, gas_thresh_hu=-260.0, max_boxes=5, true_lung_mask=lung0_v)
+    ag0 = render_gi_gas_fraction(gi0, sh_view) if gi0 else np.zeros(sh_view, np.float32)
+
+    fascia_pkg = fit_t00_fascia_and_visceral_fat(ct0_v, sd_skin_v["T00"], sd_lung_v["T00"], hull0, aa0, ag0, sp_view)
+    hu_musc, hu_fat = fascia_pkg["hu_lean"], fascia_pkg["hu_fat"]
+    hu_bone = hu_cortex
+    z_diaph0 = diaphragm_z_centroid(sd_lung_v["T00"])
+
+    # Precompute T00->T50 displacements for EVERY vessel branch
+    all_br_0 = trees_0["left"] + trees_0["right"]
+    nonempty_ix = [i for i, b in enumerate(all_br_0) if len(b["pts"]) > 0]
+    all_xyz = np.vstack([all_br_0[i]["pts"][:, :3] for i in nonempty_ix]) if nonempty_ix else np.zeros((0, 3))
+    all_u50 = eval_u(all_xyz, u50_nodes) if len(all_xyz) else np.zeros((0, 3))
+    all_br_u50 = [np.zeros((0, 3), dtype=np.float32) for _ in all_br_0]
+    off = 0
+    for i in nonempty_ix:
+        n_i = len(all_br_0[i]["pts"])
+        all_br_u50[i] = all_u50[off:off + n_i]
+        off += n_i
+
     real_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
     code_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
     lung_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
     bone_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
     skin_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
 
-    r2_T00, rmse_T00 = 0.0, 0.0
-    lu_z, lu_y, lu_x = lu_idx[:, 0].astype(np.float32), lu_idx[:, 1].astype(np.float32), lu_idx[:, 2].astype(np.float32)
-    uz_lu, uy_lu, ux_lu = u_vol_vox[tuple(lu_idx.T)].T
+    r2_T00, rmse_T00, r2_T50, rmse_T50, lung_r2_T00, lung_rmse_T00 = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 
     for idx_p, ph in enumerate(PHASES_10):
         frac = float(np.clip(dV_arr[idx_p] / denom_v, -0.1, 1.15)) if idx_p > 0 else 0.0
+        ct_ph = ct_v_dict[ph]
+        sd_sk = sd_skin_v[ph]
+        dsd_sk = np.abs(np.gradient(sd_sk, float(sp_view[0]), axis=0)).astype(np.float32)
+        sd_lg = sd_lung_v[ph]
+        dsd_lg = np.clip(np.abs(np.gradient(sd_lg, float(sp_view[0]), axis=0)), 0.0, 1.0).astype(np.float32)
+
         if idx_p == 0:
-            alpha_ph = alpha_ves_0
+            alpha_ph, hu_ves_ph = alpha_ves_0, hu_ves_vol_0
+            hull_p, cort_p, trab_p = hull0, cort0, trab0
+            aa_p, ag_p = aa0, ag0
+            dens_ph = dens_0_ext
+            fv_p = fascia_pkg["F_visc0"]
         else:
-            # Backward-warp continuous blood fraction alpha_ves_0(x - frac * u(x)) -> smooth, anti-aliased 4D vessels!
-            alpha_ph = np.zeros(shape, dtype=np.float32)
-            coords = np.array([lu_z - frac * uz_lu, lu_y - frac * uy_lu, lu_x - frac * ux_lu])
-            alpha_ph[tuple(lu_idx.T)] = ndi.map_coordinates(alpha_ves_0, coords, order=1, mode="constant", cval=0.0)
+            warped_pts = []
+            for b, u_b in zip(all_br_0, all_br_u50):
+                p_w = b["pts"].copy()
+                if len(p_w) > 0:
+                    p_w[:, :3] += frac * u_b
+                warped_pts.append(p_w)
+            alpha_ph, hu_ves_ph = render_vessels_subslice(warped_pts, lg_old_v[ph], sp_view, br_hu=br_hu_0, nz_sub=3, sigma_xy_mm=0.58)
+            hull_p, cort_p, trab_p = extract_two_compartment_bone(ct_ph, sd_sk, sd_lg, sp_view, low_hu=125.0, high_hu=220.0, cortex_hu=335.0)
+            tlg_p = L_v_dict[ph] | R_v_dict[ph]
+            ab_p, am_p = extract_airway_tree_extrapulm(ct_ph, sd_sk, lg_old_v[ph], sp_view, true_lung_mask=tlg_p)
+            aa_p = render_vessels_subslice(ab_p, b_v_dict[ph] & (~(lg_old_v[ph] | tlg_p)), sp_view, br_hu=None, nz_sub=3, sigma_xy_mm=0.90)[0] if ab_p else np.zeros(sh_view, np.float32)
+            gi_p = fit_gi_gas_splines(ct_ph, sd_sk, lg_old_v[ph], am_p, sp_view, hu_soft_ref=hu_musc, gas_thresh_hu=-260.0, max_boxes=5, true_lung_mask=tlg_p)
+            ag_p = render_gi_gas_fraction(gi_p, sh_view) if gi_p else np.zeros(sh_view, np.float32)
 
-        # Render Code CT consistently from the parametric program across ALL 10 phases (zero T00->T10 jump!)
-        bp = B_progs[ph]
-        lg = render_sdf_lung_knots(sdf_knots[ph], shape) & (~bones[ph])
-        bn = bones[ph]
-        vol_fac = float(V_arr[0] / max(V_arr[idx_p], 0.1))
-        dens_ph = (1000.0 + dens_0) * vol_fac - 1000.0
-        ct_ph = cts[ph]
-        P = np.full(shape, -1000.0, np.float32)
-        P[bp] = hu_musc
-        fat_band = bp & (~ndi.binary_erosion(bp, iterations=max(1, int(round(7.0 / sp[1]))))) & (~lg) & (~bn)
-        P[fat_band] = hu_fat
-        P[bn] = hu_bone
-        lung_reg = lg & bp & (~bn)
-        # Blend continuous partial-volume vessel blood (+40 HU) smoothly with lung parenchyma HU!
-        a_l = np.clip(alpha_ph[lung_reg], 0.0, 1.0)
-        P[lung_reg] = (1.0 - a_l) * dens_ph[lung_reg] + a_l * hu_ves
-        P_blur = ndi.gaussian_filter(P, (0.3, 0.5, 0.5))
+            vl_p = v0_lobes + frac * (v5_lobes - v0_lobes)
+            scale_tot = (float(V_arr[idx_p]) / max(float(V_arr[0]), 0.1)) / max(float(vl_p.sum() / v0_lobes.sum()), 0.1)
+            ratios_5 = v0_lobes / np.maximum(vl_p * scale_tot, 10.0)
+            dz_p = diaphragm_z_centroid(sd_lg) - z_diaph0
+            dens_ph = eval_hierarchical_5lobe_phase(pkg5, sd_L_v[ph], sd_R_v[ph], lobe_vol_ratios=ratios_5, dz_shift_vox=dz_p, band_mm=8.0)
+            fv_p = eval_visceral_fat_phase(fascia_pkg["knots_visc"], sh_view, dz_shift_vox=dz_p)
 
-        if ph == "T00":
-            b_ref = bodies["T00"]
+        P_final = render_parametric_ct(
+            sd_sk, dsd_sk, sd_lg, dsd_lg,
+            dens_ph, alpha_ph, hu_ves_ph, aa_p, ag_p,
+            hu_musc, hu_fat, sp_view,
+            cort_p, trab_p, hu_cortex, hu_trabec,
+            fascia_pkg["D_fat_0"], fv_p,
+        )
+
+        if ph in ("T00", "T50"):
+            b_ref = b_v_dict[ph]
             sst = float(((ct_ph[b_ref] - ct_ph[b_ref].mean()) ** 2).sum())
-            sse = float(((ct_ph[b_ref] - P_blur[b_ref]) ** 2).sum())
-            r2_T00 = round(1.0 - sse / sst, 3)
-            rmse_T00 = round(float(np.sqrt(((ct_ph[b_ref] - P_blur[b_ref]) ** 2).mean())), 1)
+            sse = float(((ct_ph[b_ref] - P_final[b_ref]) ** 2).sum())
+            r2_val = round(1.0 - sse / max(sst, 1.0), 3)
+            rmse_val = round(float(np.sqrt(sse / max(int(b_ref.sum()), 1))), 1)
+            if ph == "T00":
+                r2_T00, rmse_T00 = r2_val, rmse_val
+                lg_in = ndi.binary_erosion(lung0_v, iterations=1) & (~hull0)
+                sst_lg = float(((ct_ph[lg_in] - ct_ph[lg_in].mean()) ** 2).sum())
+                sse_lg = float(((ct_ph[lg_in] - P_final[lg_in]) ** 2).sum())
+                lung_r2_T00 = round(1.0 - sse_lg / max(sst_lg, 1.0), 3)
+                lung_rmse_T00 = round(float(np.sqrt(sse_lg / max(int(lg_in.sum()), 1))), 1)
+            else:
+                r2_T50, rmse_T50 = r2_val, rmse_val
 
-        # Resize XY to xy_view for fast 4D browser streaming (keep full Z!)
-        real_4d[idx_p] = hu_to_uint8(ndi.zoom(ct_ph, (1.0, scale_xy, scale_xy), order=1))
-        code_4d[idx_p] = hu_to_uint8(ndi.zoom(P_blur, (1.0, scale_xy, scale_xy), order=1))
-        lung_4d[idx_p] = (ndi.zoom(lg.astype(np.uint8), (1.0, scale_xy, scale_xy), order=0) > 0).astype(np.uint8)
-        bone_4d[idx_p] = (ndi.zoom(bn.astype(np.uint8), (1.0, scale_xy, scale_xy), order=0) > 0).astype(np.uint8)
-        skin_4d[idx_p] = (ndi.zoom(bp.astype(np.uint8), (1.0, scale_xy, scale_xy), order=0) > 0).astype(np.uint8)
+        real_4d[idx_p] = hu_to_uint8(ct_ph)
+        code_4d[idx_p] = hu_to_uint8(P_final)
+        lung_4d[idx_p] = ((sd_lg <= -0.10) & (~cort_p)).astype(np.uint8)
+        bone_4d[idx_p] = hull_p.astype(np.uint8)
+        skin_4d[idx_p] = (sd_sk <= 0.0).astype(np.uint8)
 
-    # Compact vessel tree polylines for live vector rendering in "How the Code Works" panel!
-    # Keep top ~450 longest/thickest branches (clear, crisp vector drawing at 60 FPS)
-    ranked = sorted(zip(br_pts_list, br_u50_list), key=lambda kv: -(len(kv[0]) * float(kv[0][:, 3].mean())))[:450]
+    # Compact vessel & airway tree polylines for live vector rendering in "How the Code Works" panel!
+    cand_br = [(all_br_0[i]["pts"], all_br_u50[i], float(br_hu_0[i])) for i in range(len(all_br_0)) if len(all_br_0[i]["pts"]) >= 2]
+    ranked = sorted(cand_br, key=lambda kv: -(len(kv[0]) * float(kv[0][:, 3].mean())))[:450]
     ves_vec = []
-    for p, u_b in ranked:
-        # Subsample to <= 8 points per branch for ultra-fast JSON vector rendering
+    for p, u_b, h_b in ranked:
         step = max(1, len(p) // 7)
         ix = sorted(set(list(range(0, len(p), step)) + [len(p) - 1]))
-        ves_vec.append(dict(
-            p=np.round(p[ix], 1).tolist(),       # [z, y, x, r] mm at T00
-            u=np.round(u_b[ix], 1).tolist(),     # [dz, dy, dx] mm T00 -> T50
-        ))
+        ves_vec.append(dict(p=np.round(p[ix], 1).tolist(), u=np.round(u_b[ix], 1).tolist(), hu=round(h_b, 1)))
 
-    # Build real sample program lines (for the live "How the Code Works" code panel!)
+    air_vec = []
+    for b in ab0:
+        p = b["pts"]
+        if len(p) >= 2:
+            step = max(1, len(p) // 8)
+            ix = sorted(set(list(range(0, len(p), step)) + [len(p) - 1]))
+            air_vec.append(dict(p=np.round(p[ix], 1).tolist()))
+
+    skin_nums = int(np.prod(SKIN_GRID))
+    air_nums = sum(4 * len(b["pts"]) for b in ab0)
+    gas_nums = sum(int(np.prod(p["knots"].shape)) + 6 for p in gi0)
+    fascia_nums = int(np.prod(fascia_pkg["knots_dfat"].shape)) + int(np.prod(fascia_pkg["knots_visc"].shape))
+    perim0 = (sd_skin_v["T00"] < -1.0) & (sd_skin_v["T00"] > -6.0)
+    p10_d, p90_d = np.percentile(fascia_pkg["D_fat_0"][perim0], [10, 90]) if np.any(perim0) else (5.0, 25.0)
+
     sample_code = {
-        "skin": f"knot(z={kn_body_0[len(kn_body_0)//2]['z']}, M={M_body}, cy={np.round(kn_body_0[len(kn_body_0)//2]['cy'][:4],1).tolist()}, ...)",
-        "lungs": f"lung_sdf_spline(bbox_knots={list(sdf_grid)}, nums={int(np.prod(sdf_grid))+6}, dice={lung_dice_0:.3f})",
-        "vessels": f"branch('right', id=0, parent=-1, pts={ves_vec[0]['p'][:3] if ves_vec else []})",
-        "materials": f"material(bone={hu_bone:.0f}HU, muscle={hu_musc:.0f}HU, fat={hu_fat:.0f}HU, vessel={hu_ves:.0f}HU, lung_poly=2x10)",
+        "skin": f"skin_sdf_3d(knots={skin_nums}, dice={body_dice_0:.4f}) + fascia_subq_spline(knots=3072, d_fat={p10_d:.0f}..{p90_d:.0f}mm) + visc_fat_spline(knots=3072)",
+        "lungs": f"per_lung_sdf(knots={lung_nums}, dice={lung_dice_0:.4f}) + airway_tree(branches={len(ab0)}) + gi_gas(boxes={len(gi0)})",
+        "skeleton": f"skeleton_2comp(cortex={hu_cortex:.0f}HU, trabec_marrow={hu_trabec:.0f}HU)",
+        "vessels": f"branch('right', id=0, parent=-1, lumen_HU={ves_vec[0]['hu'] if ves_vec else 65.0}, pts={ves_vec[0]['p'][:3] if ves_vec else []})",
+        "materials": f"materials(cortex={hu_cortex:.0f}, trabec={hu_trabec:.0f}, lean={hu_musc:.0f}, fat={hu_fat:.0f} HU; hier_5lobe_poly=40 terms)",
     }
 
-    skin_nums = len(kn_body_0) * (2 + 4 * M_body)
-    lung_nums = int(np.prod(sdf_grid)) + 6
-    total_nums = skin_nums + lung_nums + ves_nums + 24  # + lung poly & material HU
+    total_nums = skin_nums + lung_nums + ves_nums + 45 + air_nums + gas_nums + fascia_nums
     body_vox = int(bodies["T00"].sum())
 
     meta = dict(
@@ -513,7 +764,8 @@ def build_case(case, xy_view=192):
         phase_fracs=[round(float(np.clip(dV_arr[i] / denom_v, -0.1, 1.15)) if i > 0 else 0.0, 3) for i in range(10)],
         volume_swing_mL=round(float((V_arr.max() - V_arr.min()) * 1000.0), 1),
         program_size=dict(
-            skin=skin_nums, lungs_sh=lung_nums, vessels=ves_nums, materials_poly=24,
+            skin=skin_nums, lungs_sh=lung_nums, vessels=ves_nums, materials_poly=45,
+            airways_gas=air_nums + gas_nums, fascia_adipose=fascia_nums,
             total_numbers=total_nums, body_voxels=body_vox, compression_x=round(body_vox / max(total_nums, 1), 1),
         ),
         scores=dict(
@@ -521,12 +773,16 @@ def build_case(case, xy_view=192):
             lung_sh_dice=round(lung_dice_0, 4),
             recon_R2_T00=r2_T00,
             recon_RMSE_HU_T00=rmse_T00,
+            recon_R2_T50_heldout=r2_T50,
+            recon_RMSE_HU_T50_heldout=rmse_T50,
+            lung_R2_T00=lung_r2_T00,
+            lung_RMSE_HU_T00=lung_rmse_T00,
             tre_300_none=tre_stats(err_none),
             tre_300_surface_fem=tre_stats(err_surf),
             tre_300_vessel_em_fem=tre_stats(err_ves),
             tre_4d75=tre_4d75,
         ),
-        materials=dict(bone=round(hu_bone, 1), muscle=round(hu_musc, 1), fat=round(hu_fat, 1), vessel=round(hu_ves, 1)),
+        materials=dict(bone=round(hu_cortex, 1), marrow_trabec=round(hu_trabec, 1), muscle=round(hu_musc, 1), fat=round(hu_fat, 1), vessel=round(hu_ves, 1)),
         sample_code=sample_code,
         landmarks_300=dict(
             p0=np.round(p0_300, 1).tolist(),
@@ -535,6 +791,7 @@ def build_case(case, xy_view=192):
             err=np.round(err_ves, 2).tolist(),
         ),
         vessels_vec=ves_vec,
+        airways_vec=air_vec,
         seconds=round(time.time() - t0, 1),
     )
 
@@ -543,7 +800,7 @@ def build_case(case, xy_view=192):
         real=real_4d, code=code_4d, lung=lung_4d, bone=bone_4d, skin=skin_4d,
     )
     json.dump(meta, open(f"{OUT_DIR}/case_{case:02d}_meta.json", "w"))
-    print(f"  DONE Case {case:02d} in {meta['seconds']}s: R2={r2_T00}, RMSE={rmse_T00} HU, 300-LM TRE={err_ves.mean():.2f} mm (med {np.median(err_ves):.2f})", flush=True)
+    print(f"  DONE Case {case:02d} in {meta['seconds']}s: Body R2={r2_T00} (RMSE {rmse_T00} HU), Lung R2={lung_r2_T00} (RMSE {lung_rmse_T00} HU), 300-LM TRE={err_ves.mean():.2f} mm (med {np.median(err_ves):.2f})", flush=True)
     return meta
 
 

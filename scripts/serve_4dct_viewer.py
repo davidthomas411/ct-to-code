@@ -54,28 +54,29 @@ _SEG_CACHE = {}
 
 
 def get_real_seg(case):
-    """Build or load 10-phase real lung/lobe label volume (10, nz, 192, 192) uint8:
+    """Build or load 10-phase real lung/lobe label volume (10, nz, ny_v, nx_v) uint8:
        labels 1..5 = TotalSegmentator 5 lobes (where ts4d/seg/caseNN_Tpp exists, e.g. T00..T50)
        labels 6, 7 = CT-native real left/right lung segmentation (where TS was not run, e.g. T60..T90).
     """
-    if case in _SEG_CACHE:
-        return _SEG_CACHE[case]
-    cache_npz = os.path.join(DATA_DIR, f"case_{case:02d}_realseg.npz")
     meta_p = os.path.join(DATA_DIR, f"case_{case:02d}_meta.json")
     if not os.path.exists(meta_p):
         return None, None
     meta = json.load(open(meta_p))
     nz, ny_v, nx_v = meta["shape_view"]
+    cache_key = (case, nz, ny_v, nx_v)
+    if cache_key in _SEG_CACHE:
+        return _SEG_CACHE[cache_key]
+    cache_npz = os.path.join(DATA_DIR, f"case_{case:02d}_realseg.npz")
 
-    # Check if disk cache exists and whether any new TS4D phase folders appeared since caching
+    # Check if disk cache exists, matches shape_view, and reflects current TS4D phase folders
     ts_count = sum(os.path.exists(os.path.join(TS4D_SEG, f"case{case:02d}_T{p:02d}", f"{LOBES_5[0]}.nii.gz")) for p in range(0, 100, 10))
     if os.path.exists(cache_npz):
         z = np.load(cache_npz)
         srcs = json.loads(str(z["sources"]))
-        if sum(s == "ts_lobes" for s in srcs) == ts_count:
+        if z["seg"].shape == (10, nz, ny_v, nx_v) and sum(s == "ts_lobes" for s in srcs) == ts_count:
             raw_b = np.ascontiguousarray(z["seg"], dtype=np.uint8).tobytes()
-            _SEG_CACHE[case] = (raw_b, srcs)
-            return _SEG_CACHE[case]
+            _SEG_CACHE[cache_key] = (raw_b, srcs)
+            return _SEG_CACHE[cache_key]
 
     seg_4d = np.zeros((10, nz, ny_v, nx_v), dtype=np.uint8)
     sources = []
@@ -111,8 +112,10 @@ def get_real_seg(case):
 
     np.savez_compressed(cache_npz, seg=seg_4d, sources=json.dumps(sources))
     raw_b = np.ascontiguousarray(seg_4d, dtype=np.uint8).tobytes()
-    _SEG_CACHE[case] = (raw_b, sources)
-    return _SEG_CACHE[case]
+    for old_k in [k for k in _SEG_CACHE if k[0] == case]:
+        del _SEG_CACHE[old_k]
+    _SEG_CACHE[cache_key] = (raw_b, sources)
+    return _SEG_CACHE[cache_key]
 
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
