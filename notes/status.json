@@ -124,6 +124,12 @@
      "item": "agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard)",
      "result": "Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence. Change list for agy committed as notes/for_agy.md (agy gets it by pulling main)",
      "evidence": "notes/agy_viewer_review.md"
+    },
+    {
+     "status": "Done",
+     "item": "Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases",
+     "result": "Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. Skin-derived type did not track the diaphragm fraction (7 valid cases, p 0.66); skin numbers did not beat the mean field for the internal motion (3.75 to 4.05 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen",
+     "evidence": "notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_internal.json"
     }
    ]
   },
