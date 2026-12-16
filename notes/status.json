@@ -82,6 +82,12 @@
      "item": "Merged agy branch (6412469, 5616ab7)",
      "result": "Physical vessel brightness; whole-body CT rendering R2 0.906 on T00 and 0.881 held-out T50 (4DCT, fitted on T00); WEPL median error 1.20 mm; held-out hysteresis test (airflow term wins 9 of 10 cases); surrogate-to-3D-motion 8.46 to 3.72 mm. Their numbers were not rerun here",
      "evidence": "commit 694f029; README sections of that branch"
+    },
+    {
+     "status": "Positive",
+     "item": "Density-dependent E (E ~ density^n)",
+     "result": "Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm",
+     "evidence": "notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json"
     }
    ]
   },
@@ -95,8 +101,8 @@
    "items": [
     {
      "status": "Running",
-     "item": "Density-dependent E in the elastic lung",
-     "detail": "E proportional to (density / reference)^n, n = 0, 1, 2, 3, on the 10 COPDgene cases (n = 0 reproduces the homogeneous result: case 3, 3.27 mm; n = 2 on case 3: 3.93 mm). Full sweep running; scored by landmark error and the density test"
+     "item": "Stronger surface competitor (TPS-ICP)",
+     "detail": "Non-rigid ICP with thin-plate-spline regularization against the inhale lobe surfaces; compared with the elastic solve (homogeneous and n = -2)"
     }
    ]
   },
@@ -110,7 +116,7 @@
    "items": [
     {
      "order": "1",
-     "item": "Stronger non-physical competitor for the sliding step (regularized surface registration)",
+     "item": "Stronger non-physical competitor for the sliding step (TPS-ICP surface registration), then rerun the controls with the heterogeneous model",
      "needs": "Code only"
     },
     {

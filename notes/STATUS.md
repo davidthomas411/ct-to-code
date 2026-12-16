@@ -18,18 +18,19 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Done | Population model, first version | 9 cases, 4,370 numbers, PCA; held-out error falls most for vessel summary and skin, little for lungs; no sampling or realism test | results/population_pca2.json |
 | Done | Literature and planning notes | Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot) | notes/*.md |
 | Done | Merged agy branch (6412469, 5616ab7) | Physical vessel brightness; whole-body CT rendering R2 0.906 on T00 and 0.881 held-out T50 (4DCT, fitted on T00); WEPL median error 1.20 mm; held-out hysteresis test (airflow term wins 9 of 10 cases); surrogate-to-3D-motion 8.46 to 3.72 mm. Their numbers were not rerun here | commit 694f029; README sections of that branch |
+| Positive | Density-dependent E (E ~ density^n) | Stiffer where denser (n > 0) is worse on every measure; softer where denser (n = -2, consistent with moduli rising with inflation) improves landmark error 5.77 to 4.81 mm, regional J correlation 0.34 to 0.45, better than uniform J in 7 of 10 cases; n = -2 chosen in every leave-one-case-out fold. With nu = 0.40: 6.52 to 5.53 mm | notes/physical_parameters.md section 7; results/fem_copd_NN_nm2.json |
 
 ## In progress
 
 | Status | Item | Detail |
 |---|---|---|
-| Running | Density-dependent E in the elastic lung | E proportional to (density / reference)^n, n = 0, 1, 2, 3, on the 10 COPDgene cases (n = 0 reproduces the homogeneous result: case 3, 3.27 mm; n = 2 on case 3: 3.93 mm). Full sweep running; scored by landmark error and the density test |
+| Running | Stronger surface competitor (TPS-ICP) | Non-rigid ICP with thin-plate-spline regularization against the inhale lobe surfaces; compared with the elastic solve (homogeneous and n = -2) |
 
 ## Next
 
 | Order | Item | Needs |
 |---|---|---|
-| 1 | Stronger non-physical competitor for the sliding step (regularized surface registration) | Code only |
+| 1 | Stronger non-physical competitor for the sliding step (TPS-ICP surface registration), then rerun the controls with the heterogeneous model | Code only |
 | 2 | Fit the few physical constants inside literature bounds; held-out comparison with the unbounded fit | Code only |
 | 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
 | 4 | 4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines | Download of about 4DCT series; code |

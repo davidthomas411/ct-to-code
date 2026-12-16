@@ -104,3 +104,28 @@ Competitor for the sliding step: a non-physical, star-shaped correspondence betw
 - The elastic solve is lower than the radial correspondence in 10 of 10 COPDgene cases (mean difference 1.35 mm; at depth 5.60 against 6.59 mm) and 9 of 10 4DCT cases (mean difference 0.78 mm).
 - The radial correspondence recovers most of the tangential motion (18.6 to 6.8 mm on COPDgene), so most of the gain of the sliding step is geometry that a simple correspondence also supplies; the elastic rule adds about 1 mm on COPDgene and 0.6 to 0.8 mm on 4DCT.
 - Limits: one non-physical competitor, not the best one available (a regularized surface registration, or vessel and airway matching, were not tried); the elastic solve uses a fixed Poisson ratio of 0.30 and numerical sliding weights, none tuned; the interior fills were not re-tuned; the 4DCT numbers use TotalSegmentator lobes of the T50 and T00 phases only.
+
+## 7. Density-dependent E (December 16, 2026; `EXP_N` in `scripts/fem_base.py`, 10 COPDgene cases)
+
+E per element = (exhale density of the element / lobe median density)^n, density = (1000 + HU) / 1000 of the exhale CT on the 3x coarser grid, scale clipped to 0.2 to 5; n = 0 is the homogeneous model. Median over cases:
+
+| nu | n | Landmark error, mm | Density error with elastic J, HU (uniform J 16.9, registration 15.0) | Regional J correlation with registration | Elastic beats uniform J |
+|---|---|---|---|---|---|
+| 0.30 | +3 | 7.64 | 21.9 | 0.16 | 0 of 10 |
+| 0.30 | +2 | 7.15 | 20.9 | 0.20 | 2 of 10 |
+| 0.30 | +1 | 6.53 | 19.6 | 0.26 | 3 of 10 |
+| 0.30 | 0 | 5.77 | 17.9 | 0.34 | 4 of 10 |
+| 0.30 | -1 | 5.22 | 16.0 | 0.41 | 4 of 10 |
+| 0.30 | -2 | 4.81 | 16.1 | 0.45 | 7 of 10 |
+| 0.30 | -3 | 4.93 | 17.2 | 0.46 | 6 of 10 |
+| 0.30 | -4 | 5.41 | 19.8 | 0.45 | 4 of 10 |
+| 0.40 | 0 | 6.52 | 15.7 | 0.34 | 7 of 10 |
+| 0.40 | -2 | 5.53 | 16.4 | 0.43 | 6 of 10 |
+| 0.40 | -3 | 5.84 | 21.4 | 0.43 | 4 of 10 |
+| 0.40 | +1 / +2 | 7.17 / 7.73 | 17.8 / 19.6 | 0.24 / 0.17 | 4 / 3 of 10 |
+
+- Stiffer where the lung is denser (positive n, the open-cell foam scaling I had listed as the prior) makes every measure worse. Softer where it is denser (negative n) improves them, with an interior optimum at n = -2.
+- Direction is consistent with parenchymal moduli rising with inflation (Lai-Fook: shear and bulk moduli proportional to transpulmonary pressure, as quoted in section 2): less dense, more inflated tissue is stiffer, so dense tissue deforms more. The prior in section 2 (n between 1 and 3, positive) had the wrong sign for this purpose and is replaced by a range of about -3 to -1.
+- n = -2 is better than n = 0 in 9 of 10 cases (mean gain 0.74 mm at nu = 0.30, 0.89 mm at nu = 0.40). Leave-one-case-out choice of n from {0, -1, -2, -3, -4} picks -2 in every fold: held-out median 4.81 mm against 5.77 (nu = 0.30); at nu = 0.40, 5.53 against 6.52.
+- With a literature-range Poisson ratio (0.40) the heterogeneous model (5.53 mm) is better than the homogeneous model at 0.30 (5.77 mm), and gives a density error of 16.4 HU.
+- Limits: one parameter chosen on the same 10 cases (the leave-one-case-out choice is stable, but the cases are few); the landmark error is still far from the registration (1.5 mm) and the density error is not lower than one uniform J (16.9) in a clear way (16.1); the density field is the exhale CT, which in a COPD cohort includes emphysema, where tissue destruction would lower stiffness, so the sign may not hold in other cohorts; no 4DCT run; clip range 0.2 to 5 binds for large |n|.
