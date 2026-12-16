@@ -76,6 +76,12 @@
      "item": "Literature and planning notes",
      "result": "Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot)",
      "evidence": "notes/*.md"
+    },
+    {
+     "status": "Done",
+     "item": "Merged agy branch (6412469, 5616ab7)",
+     "result": "Physical vessel brightness; whole-body CT rendering R2 0.906 on T00 and 0.881 held-out T50 (4DCT, fitted on T00); WEPL median error 1.20 mm; held-out hysteresis test (airflow term wins 9 of 10 cases); surrogate-to-3D-motion 8.46 to 3.72 mm. Their numbers were not rerun here",
+     "evidence": "commit 694f029; README sections of that branch"
     }
    ]
   },
@@ -141,10 +147,6 @@
     "why"
    ],
    "items": [
-    {
-     "item": "Merge the agy branch (2 new commits: 6412469, 5616ab7)",
-     "why": "Reviewed: README conflict only (keep both sides); closed-contour change checked on COPDgene case 1 (Dice 0.9957 before, 0.9955 after); no hardcoded paths; scripts compile; their own numbers not rerun"
-    },
     {
      "item": "Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients",
      "why": "Sets the sample size and whether positives exist in the stored data"

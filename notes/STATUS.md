@@ -17,6 +17,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Done | Surface-correspondence control | Radial correspondence 6.82 mm (COPDgene), 2.91 (4DCT) against 5.77 and 2.29 elastic; elastic lower in 19 of 20 cases, by about 1 mm | results/surface_corr_*.json |
 | Done | Population model, first version | 9 cases, 4,370 numbers, PCA; held-out error falls most for vessel summary and skin, little for lungs; no sampling or realism test | results/population_pca2.json |
 | Done | Literature and planning notes | Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot) | notes/*.md |
+| Done | Merged agy branch (6412469, 5616ab7) | Physical vessel brightness; whole-body CT rendering R2 0.906 on T00 and 0.881 held-out T50 (4DCT, fitted on T00); WEPL median error 1.20 mm; held-out hysteresis test (airflow term wins 9 of 10 cases); surrogate-to-3D-motion 8.46 to 3.72 mm. Their numbers were not rerun here | commit 694f029; README sections of that branch |
 
 ## In progress
 
@@ -39,7 +40,6 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 
 | Item | Why |
 |---|---|
-| Merge the agy branch (2 new commits: 6412469, 5616ab7) | Reviewed: README conflict only (keep both sides); closed-contour change checked on COPDgene case 1 (Dice 0.9957 before, 0.9955 after); no hardcoded paths; scripts compile; their own numbers not rerun |
 | Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients | Sets the sample size and whether positives exist in the stored data |
 | Server access or a run of scripts/server_run.sh | Failure rate and timing of the batch runner on many scans |
 | Abstract scope: program and motion explanation (supported) with triage as outlook | Decides what the January 26, 2027 abstract states |
