@@ -40,3 +40,20 @@ A routine thoracic CT can be converted to a phantom with exact labels, materials
 - Case 10 skeleton fit fails; report as an exclusion with the rate.
 - Source dataset and its license for redistribution of derived phantoms.
 - WEPL from the second tool: either rerun in this repository or state as a cross-check.
+
+## Synthetic motion test (December 16, 2026; scripts/synth4d_test.py, results/synth4d.json, gitignored)
+
+Generator: mean displacement field of the other cases in the dataset plus draws along their first 5 modes (Gaussian scores with the training variances); leave one case out; 100 draws per case; landmark error, median over cases. COPDgene uses the registration field as the training field; 4DCT uses the per-lobe FEM field (a model field, not measured). Single phase pair only (exhale to inhale, or T50 to T00); no time series, no hysteresis, no tumor.
+
+| Median over cases | COPDgene (10) | 4DCT (10) |
+|---|---|---|
+| No motion | 22.79 mm | 6.77 |
+| Mean field (no draw) | 12.66 | 3.45 |
+| Random draw, median | 15.83 | 4.56 |
+| Real field of another patient applied | 17.34 | 4.23 |
+| Own coefficients fitted to own landmarks, 5 modes (ceiling) | 6.94 | 2.74 |
+| Own real field | 1.88 | 2.29 |
+| Draws better than no motion | 91% | 85% |
+| Percent of lung voxels with J <= 0 in draws (mean field: 0) | 0.04 | 0.03 |
+
+Reading: draws are as plausible as another patient's real field by landmark error, are smooth and rarely fold, and have an amplitude spread that includes each patient's own (own amplitude falls at the 58th and 40th percentile of the draws, median over cases). They do not predict the patient's own motion (the mean field is better than a random draw). On COPDgene the 5-mode family fitted to the patient's own landmarks still leaves 6.9 mm, so nine training cases do not span the real motion; on 4DCT it reaches 2.7 mm against 2.3 mm for the real field. Not tested: whether draws are distinguishable from real fields in spatial detail, intermediate phases, any tumor.
