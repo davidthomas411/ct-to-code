@@ -77,16 +77,33 @@ def predict_U(model, x):
     z = (np.array([x[n] for n in model["names"]]) - model["mu"]) / model["sd"]; a = z if model["origin"] else np.r_[1.0, z]; return {nm: (a @ model["B"][nm]).reshape(ND, len(S), 3) for nm in model["B"]}
 
 
-def fem_with_boundary(rec, Upred, nu=0.30):
+def fem_with_boundary(rec, Upred, nu=0.30, full=False):
     """Elastic lung (whole lung, coarse grid) with only the normal component of the predicted displacement imposed on the boundary; tangential motion free (sliding)."""
     M = rec["C"].union("exp", ["lung_upper_lobe_left", "lung_lower_lobe_left", "lung_upper_lobe_right", "lung_middle_lobe_right", "lung_lower_lobe_right"])[::F, ::F, ::F]
     mesh = VoxelElasticMesh(M, SPC, E=1.0, nu=nu); b = mesh.bdry_ids; xb = mesh.node_xyz[b]; nb = mesh.bdry_normals; up = field_at(rec["surf"], xb, Upred)
     sc = mesh.K_diag_scale; wn, wt = 80.0 * sc, 0.05 * sc; I3 = np.eye(3)[None]; nnT = nb[:, :, None] * nb[:, None, :]; Pk = wn * nnT + wt * (I3 - nnT)
-    rhs = np.zeros((mesh.nn, 3)); rhs[b] = wn * (nb * up).sum(1, keepdims=True) * nb; u, _ = mesh.solve(b, Pk, rhs.ravel()); return mesh, u
+    rhs = np.zeros((mesh.nn, 3)); rhs[b] = wn * (nb * up).sum(1, keepdims=True) * nb
+    if full: Pk = np.broadcast_to(wn * np.eye(3)[None], (len(b), 3, 3)).copy(); rhs[b] = wn * up      # all three components of the atlas displacement on the boundary, only the interior is solved
+    u, _ = mesh.solve(b, Pk, rhs.ravel()); return mesh, u
 
 
-allr = [load_case("copd", c) for c in range(1, 11)] + [load_case("d4", c) for c in range(1, 11)]; print("loaded 20 cases", flush=True)
+ONLY = os.environ.get("ONLY_KIND")      # ONLY_KIND=d4 (or copd): load and score one dataset only (needed for ATLAS_FEM)
+allr = ([load_case("copd", c) for c in range(1, 11)] if ONLY != "d4" else []) + ([load_case("d4", c) for c in range(1, 11)] if ONLY != "copd" else []); print(f"loaded {len(allr)} cases", flush=True)
 tre = lambda r, up: np.linalg.norm(r["pe"] + up - r["pi"], axis=1)
+if os.environ.get("ATLAS_FEM"):
+    # Anatomy plus physics without an observed driver: the atlas (mean of the other cases' fields in canonical coordinates; regressor N has no observed number, A the lung volume change) gives only the NORMAL displacement of the lung boundary;
+    # the patient's own elastic lung (whole lung, coarse grid, Poisson ratio NU, sliding, optional density-dependent E is not used) then decides the tangential slip and the interior. Leave one case out within the dataset.
+    NU = float(os.environ.get("NU", 0.30)); res = dict(targets=os.environ.get("TARGET", "dvf"), nu=NU, per_case={})
+    for j, rj in enumerate(allr):
+        key = f"{rj['kind']}_{rj['c']:02d}"; row = dict(none=st(tre(rj, 0 * rj["pe"]))); train = [r for i, r in enumerate(allr) if i != j and r["kind"] == rj["kind"]]
+        for v in ("N", "A"):
+            m = fit_beta(train, REG[v]); Up = predict_U(m, rj["x"]); row[f"atlas|{v}"] = st(tre(rj, field_at(rj["surf"], rj["pe"], Up)))
+            mesh, u = fem_with_boundary(rj, Up, nu=NU); row[f"atlas+FEM|{v}"] = st(tre(rj, mesh.interp_points(u, rj["pe"])))
+            mesh, u = fem_with_boundary(rj, Up, nu=NU, full=True); row[f"atlas+FEMfull|{v}"] = st(tre(rj, mesh.interp_points(u, rj["pe"])))
+        m = fit_beta(train, REG["N"]); fld = field_at(rj["surf"], rj["pe"], predict_U(m, rj["x"])); sc = np.linspace(0, 1.6, 17); errs = [float(np.median(tre(rj, a * fld))) for a in sc]; kbest = int(np.argmin(errs))
+        row["atlas_N_oracle_scale"] = dict(median=round(errs[kbest], 2), scale=round(float(sc[kbest]), 2))     # error if the amplitude were known exactly (one global scale on the mean field; uses the answer, so a bound, not a method)
+        res["per_case"][key] = row; print(key, {k: v["median"] for k, v in row.items()}, flush=True)
+    res["median_over_cases"] = {k: round(float(np.median([v[k]["median"] for v in res["per_case"].values()])), 2) for k in next(iter(res["per_case"].values()))}; print(res["median_over_cases"]); json.dump(res, open(out + ".json", "w"), indent=1); sys.exit(0)
 res = dict(targets=os.environ.get("TARGET", "dvf"), regressors=REG, per_case={})
 for j, rj in enumerate(allr):
     key = f"{rj['kind']}_{rj['c']:02d}"; row = dict(none=st(tre(rj, 0 * rj["pe"])), x={k: round(v, 3) for k, v in rj["x"].items()})

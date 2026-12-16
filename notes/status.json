@@ -106,6 +106,12 @@
      "item": "4D-Lung baseline set: 20 sessions downloaded and read",
      "result": "Contours fall on the expected tissue by mean HU (checked on one session). 19 of 20 sessions have tumor contours edited on at least 5 phases (112 has 9 identical copies, motion 0.0 is an artifact). Tumor SI peak-to-peak range: median 4.5 mm, IQR 2.3 to 5.8, max 11.3; 1 of 19 at 10 mm or more. Contour range against fiducial markers (7 patients): mean absolute difference 1.32 mm, correlation 0.80",
      "evidence": "scripts/fourdlung.py, scripts/fourdlung_batch.py; results/fourdlung_summary.json"
+    },
+    {
+     "status": "Negative",
+     "item": "Step 2: anatomy plus physics without a driver (4DCT, leave one case out)",
+     "result": "Mean field 3.45 mm; elastic lung under the atlas normal motion 5.09; under the full atlas boundary motion 3.30 (0.15 mm gain). Best single amplitude scale per case ranges 0.3 to 1.6; with it known exactly the error is 2.90 mm",
+     "evidence": "notes/physical_parameters.md section 10; results/lung_predict_atlasfem_d4.json"
     }
    ]
   },

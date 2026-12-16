@@ -157,3 +157,20 @@ Median of case medians, mm: n = 0: 2.27; n = -1: 2.40; n = -2: 2.54; n = -3: 2.6
 - The improvement seen on COPDgene (5.77 to 4.81 mm at n = -2) does not appear at tidal strain on 4DCT; the heterogeneous model is slightly worse there.
 - Possible reasons, not tested: strong regional differences in inflation and in tissue state in the COPDgene breath-holds (volume ratio 1.25 to 2.06, COPD cohort) that a density-based stiffness absorbs, against small, nearly uniform tidal strain; cohort differences (COPD against lung cancer patients); the 4DCT floor of about 1.5 mm leaves little room.
 - The density exponent is therefore a COPDgene finding so far, not a general one. A physical reading (moduli rising with inflation) predicts an effect that grows with strain; the two datasets are consistent with that but differ in cohort as well as strain, so this is not a test of it.
+
+## 10. Anatomy plus physics without an observed driver, 4DCT (December 16, 2026; `ATLAS_FEM=1 ONLY_KIND=d4 TARGET=fem python scripts/lung_predict.py`)
+
+Question (step 2 of the single-scan-to-4DCT test): given only the exhale scan, does the patient's own anatomy with a physical lung model predict T50 to T00 motion better than the mean motion of other patients? Leave one case out over the 10 4DCT cases; landmark error, median over cases of per-case medians, mm. Atlas = mean displacement field of the other 9 cases in canonical lung coordinates (the elastic per-lobe fields of the observed inhale scans, `fem_base.py`), regressor N = no observed number, A = the lung volume change.
+
+| Method | N (no number) | A (lung volume change given) |
+|---|---|---|
+| No registration | 6.77 | 6.77 |
+| Atlas alone | 3.45 | 3.24 |
+| Atlas normal displacement on the patient's boundary, elastic lung decides slip and interior | 5.09 | 5.02 |
+| Atlas displacement (all components) on the boundary, elastic lung fills the interior | 3.30 | 3.04 |
+| Atlas scaled by the best single factor per case (uses the answer: a bound) | 2.90 | |
+
+- Using the atlas only for the normal motion and letting the elastic lung find the slip is worse than the atlas (lower in 2 of 10 cases, 1.0 mm worse on average); the observed inhale surface that made the slip step work in the registration setting is not available here.
+- Filling the interior with the elastic lung under the full atlas boundary motion changes the error by 0.15 mm (lower in 7 of 10 cases). Anatomy plus physics adds almost nothing to the mean field.
+- The amplitude is the largest unknown: the best global scale on the mean field per case ranges from 0.3 to 1.6 (SD 0.39). In cases 1 and 2 the atlas error (5.5, 3.5 mm) is larger than no registration (2.8, 2.9 mm). Even with the amplitude known exactly the error is 2.9 mm, so the pattern of the motion also varies between patients.
+- Not tested: a measured weak amplitude (blur, dome height, respiratory rate), tumor motion, a non-COPD cohort for density-dependent stiffness. The 4DCT landmarks (T50 and T00 only) have a reading floor of about 1.5 mm.
