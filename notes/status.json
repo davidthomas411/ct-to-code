@@ -103,9 +103,9 @@
     },
     {
      "status": "Done",
-     "item": "4D-Lung readers on one session (patient 101_HM10395, session 1)",
-     "result": "10 phase series and 10 RTSTRUCT read and matched by series UID; contours rasterized onto the CT grids (mean HU inside: tumor 27 to 31, right lung -690 to -720, marker A 380 to 520, heart 8 to 13). Tumor centroid range x 3.1, y 3.1, SI 6.85 mm; markers A to C SI 5.7, 5.0, 4.75 mm; ITV from contours 47.3 mL; lung volume 3842 to 4401 mL, smooth over phases. One patient only",
-     "evidence": "scripts/fourdlung.py; results/fourdlung_101_s1.json"
+     "item": "4D-Lung baseline set: 20 sessions downloaded and read",
+     "result": "Contours fall on the expected tissue by mean HU (checked on one session). 19 of 20 sessions have tumor contours edited on at least 5 phases (112 has 9 identical copies, motion 0.0 is an artifact). Tumor SI peak-to-peak range: median 4.5 mm, IQR 2.3 to 5.8, max 11.3; 1 of 19 at 10 mm or more. Contour range against fiducial markers (7 patients): mean absolute difference 1.32 mm, correlation 0.80",
+     "evidence": "scripts/fourdlung.py, scripts/fourdlung_batch.py; results/fourdlung_summary.json"
     }
    ]
   },
@@ -143,8 +143,8 @@
     },
     {
      "order": "4",
-     "item": "4D-Lung: fetch the 20 baseline sessions (11.7 GB + 116 MB), run the readers on all, tumor ranges and fiducial cross-check, session variability from repeat sessions, anatomy-only predictor against mean and location baselines",
-     "needs": "Your approval to download 20 baseline sessions (CC BY 3.0)"
+     "item": "4D-Lung: repeat sessions (another 62 sessions, about 36 GB) for within-patient variability; anatomy-only predictor of tumor range against mean and location baselines on the 19 usable baselines (a 10 mm endpoint has only 1 positive here, so use the continuous range)",
+     "needs": "Your approval to download the repeat sessions; code"
     },
     {
      "order": "5",

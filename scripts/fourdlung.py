@@ -40,26 +40,26 @@ def stats(mask, img):
 
 
 def load_session(sdir):
+    """Phase of a structure = the suffix of its ROI name (Tumor_c40 -> 40). It is rasterized on the CT series of that phase. Sessions where the referenced series disagrees with the suffix are reported in `warnings`
+    (patient 118: every structure set references the 40% series; patient 106: one set holds ROIs of two phases)."""
     cts = {}
     for d in sorted(glob.glob(os.path.join(sdir, "CT_*"))):
         im, uid, desc, pct = read_series(d); cts[uid] = dict(img=im, desc=desc, phase=pct, dir=d)
-    out = dict(phases={}, warnings=[])
+    byphase = {int(round(c["phase"])): c for c in cts.values() if c["phase"] is not None}; out = dict(phases={}, warnings=[], _sets=0)
     for d in sorted(glob.glob(os.path.join(sdir, "RTSTRUCT_*"))):
         f = glob.glob(os.path.join(d, "*.dcm"))[0]; ds = pydicom.dcmread(f); names = {int(r.ROINumber): r.ROIName for r in ds.StructureSetROISequence}
-        ref = [s.SeriesInstanceUID for fr in ds.ReferencedFrameOfReferenceSequence for st in fr.RTReferencedStudySequence for s in st.RTReferencedSeriesSequence]
-        ref = [u for u in ref if u in cts]
-        if len(ref) != 1: out["warnings"].append(f"{os.path.basename(d)}: {len(ref)} matching CT series"); continue
-        ct = cts[ref[0]]; sfx = {re.search(r"_c(\d+)$", n).group(1) for n in names.values() if re.search(r"_c(\d+)$", n)}
-        if ct["phase"] is not None and sfx and {int(x) for x in sfx} != {int(round(ct["phase"]))}: out["warnings"].append(f"phase mismatch: series {ct['phase']} against ROI suffixes {sorted(sfx)}")
-        rec = dict(series_description=ct["desc"], rois={})
+        ref = [s.SeriesInstanceUID for fr in ds.ReferencedFrameOfReferenceSequence for st in fr.RTReferencedStudySequence for s in st.RTReferencedSeriesSequence]; ref = [u for u in ref if u in cts]; refph = int(round(cts[ref[0]]["phase"])) if len(ref) == 1 and cts[ref[0]]["phase"] is not None else None
         for num, n in names.items():
-            base = re.sub(r"_c\d+$", "", n)
-            if base in STRUCTS: rec["rois"][base] = stats(rasterize(ds, num, ct["img"]), ct["img"]); rec.setdefault("_masks", {})[base] = None
-        rec.pop("_masks", None)
-        if "Tumor" in names.values() or any(re.sub(r"_c\d+$", "", n) == "Tumor" for n in names.values()):
-            num = [k for k, n in names.items() if re.sub(r"_c\d+$", "", n) == "Tumor"][0]; tm = rasterize(ds, num, ct["img"]); rec["_tumor_mask"] = (tm, ct["img"])
-        out["phases"][int(round(ct["phase"]))] = rec
-    return out
+            m = re.search(r"_c(\d+)$", n); base = re.sub(r"_c\d+$", "", n)
+            if not m or base not in STRUCTS: continue
+            ph = int(m.group(1)); ct = byphase.get(ph)
+            if ct is None: out["warnings"].append(f"{n}: no CT series for phase {ph}"); continue
+            if refph is not None and refph != ph: out["warnings"].append(f"{os.path.basename(d)}: {n} references the {refph}% series; rasterized on the {ph}% series")
+            rec = out["phases"].setdefault(ph, dict(series_description=ct["desc"], rois={})); mask = rasterize(ds, num, ct["img"])
+            if base in rec["rois"] and rec["rois"][base]: out["warnings"].append(f"{n} defined more than once; first kept"); continue
+            rec["rois"][base] = stats(mask, ct["img"])
+            if base == "Tumor": rec["_tumor_mask"] = (mask, ct["img"])
+    out["warnings"] = sorted(set(out["warnings"])); return out
 
 
 def summarize(sess):
