@@ -174,3 +174,20 @@ Question (step 2 of the single-scan-to-4DCT test): given only the exhale scan, d
 - Filling the interior with the elastic lung under the full atlas boundary motion changes the error by 0.15 mm (lower in 7 of 10 cases). Anatomy plus physics adds almost nothing to the mean field.
 - The amplitude is the largest unknown: the best global scale on the mean field per case ranges from 0.3 to 1.6 (SD 0.39). In cases 1 and 2 the atlas error (5.5, 3.5 mm) is larger than no registration (2.8, 2.9 mm). Even with the amplitude known exactly the error is 2.9 mm, so the pattern of the motion also varies between patients.
 - Not tested: a measured weak amplitude (blur, dome height, respiratory rate), tumor motion, a non-COPD cohort for density-dependent stiffness. The 4DCT landmarks (T50 and T00 only) have a reading floor of about 1.5 mm.
+
+## 11. Amplitude from the exhale anatomy (December 16, 2026; `scripts/amplitude_from_anatomy.py`, 4DCT, 10 cases, leave one case out)
+
+The mean motion field scaled by one factor per case; the factor predicted from one number of the exhale scan by a line fitted on the other nine cases (target: each case's best factor, found with the landmarks).
+
+| Number from the exhale scan | Correlation with the best factor (n = 10) | Held-out median error, mm |
+|---|---|---|
+| Lung volume | +0.17 | 3.84 |
+| Lung height (SI) | +0.06 | 3.76 |
+| Lung depth (AP) | +0.31 | 3.60 |
+| Lung width (LR) | +0.45 | 3.44 |
+| (mean field, factor 1) | | 3.45 |
+| (best factor per case, uses the answer) | | 2.90 |
+
+- No size number predicts the amplitude: held-out errors are the same as or worse than the unscaled mean field (3.45 mm); none of the correlations is distinguishable from zero with 10 cases (r = 0.45 corresponds to p of about 0.2).
+- Best factors: 0.3, 0.4, 0.8, 1.0, 0.6, 1.1, 1.4, 1.6, 0.8, 0.7 (case 8 is at the edge of the grid, 1.6).
+- Four candidate numbers screened on 10 cases; a positive result would have been optimistic, and this is a negative one. This does not exclude features not tested (blur, dome height, respiratory rate, weight, age, breathing instructions).

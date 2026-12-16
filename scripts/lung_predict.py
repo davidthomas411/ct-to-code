@@ -101,9 +101,11 @@ if os.environ.get("ATLAS_FEM"):
             mesh, u = fem_with_boundary(rj, Up, nu=NU); row[f"atlas+FEM|{v}"] = st(tre(rj, mesh.interp_points(u, rj["pe"])))
             mesh, u = fem_with_boundary(rj, Up, nu=NU, full=True); row[f"atlas+FEMfull|{v}"] = st(tre(rj, mesh.interp_points(u, rj["pe"])))
         m = fit_beta(train, REG["N"]); fld = field_at(rj["surf"], rj["pe"], predict_U(m, rj["x"])); sc = np.linspace(0, 1.6, 17); errs = [float(np.median(tre(rj, a * fld))) for a in sc]; kbest = int(np.argmin(errs))
+        lungs = rj["C"].union("exp", ["lung_upper_lobe_left", "lung_lower_lobe_left", "lung_upper_lobe_right", "lung_middle_lobe_right", "lung_lower_lobe_right"]); ii = np.argwhere(lungs); ex = (ii.max(0) - ii.min(0) + 1) * SPW
+        row["scale_curve"] = dict(scales=[round(float(a), 2) for a in sc], median_error=[round(e, 3) for e in errs]); row["anatomy"] = dict(lung_volume_L=round(float(lungs.sum() * np.prod(SPW) / 1e6), 3), height_mm=round(float(ex[0]), 1), ap_mm=round(float(ex[1]), 1), width_mm=round(float(ex[2]), 1))     # anatomy of the exhale scan only
         row["atlas_N_oracle_scale"] = dict(median=round(errs[kbest], 2), scale=round(float(sc[kbest]), 2))     # error if the amplitude were known exactly (one global scale on the mean field; uses the answer, so a bound, not a method)
-        res["per_case"][key] = row; print(key, {k: v["median"] for k, v in row.items()}, flush=True)
-    res["median_over_cases"] = {k: round(float(np.median([v[k]["median"] for v in res["per_case"].values()])), 2) for k in next(iter(res["per_case"].values()))}; print(res["median_over_cases"]); json.dump(res, open(out + ".json", "w"), indent=1); sys.exit(0)
+        res["per_case"][key] = row; print(key, {k: v["median"] for k, v in row.items() if isinstance(v, dict) and "median" in v}, flush=True)
+    res["median_over_cases"] = {k: round(float(np.median([v[k]["median"] for v in res["per_case"].values()])), 2) for k in next(iter(res["per_case"].values())) if isinstance(next(iter(res["per_case"].values()))[k], dict) and "median" in next(iter(res["per_case"].values()))[k]}; print(res["median_over_cases"]); json.dump(res, open(out + ".json", "w"), indent=1); sys.exit(0)
 res = dict(targets=os.environ.get("TARGET", "dvf"), regressors=REG, per_case={})
 for j, rj in enumerate(allr):
     key = f"{rj['kind']}_{rj['c']:02d}"; row = dict(none=st(tre(rj, 0 * rj["pe"])), x={k: round(v, 3) for k, v in rj["x"].items()})

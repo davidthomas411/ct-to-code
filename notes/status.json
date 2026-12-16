@@ -112,6 +112,18 @@
      "item": "Step 2: anatomy plus physics without a driver (4DCT, leave one case out)",
      "result": "Mean field 3.45 mm; elastic lung under the atlas normal motion 5.09; under the full atlas boundary motion 3.30 (0.15 mm gain). Best single amplitude scale per case ranges 0.3 to 1.6; with it known exactly the error is 2.90 mm",
      "evidence": "notes/physical_parameters.md section 10; results/lung_predict_atlasfem_d4.json"
+    },
+    {
+     "status": "Negative",
+     "item": "Amplitude of the mean motion from exhale-scan anatomy (4DCT, leave one case out)",
+     "result": "Lung volume, height, depth, width: correlations with the best amplitude factor +0.17, +0.06, +0.31, +0.45; held-out error 3.44 to 3.84 mm against 3.45 unscaled. No size number predicts the amplitude (10 cases)",
+     "evidence": "notes/physical_parameters.md section 11"
+    },
+    {
+     "status": "Reviewed",
+     "item": "agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard)",
+     "result": "Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence",
+     "evidence": "notes/agy_viewer_review.md"
     }
    ]
   },
