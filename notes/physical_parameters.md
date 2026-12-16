@@ -129,3 +129,24 @@ E per element = (exhale density of the element / lobe median density)^n, density
 - n = -2 is better than n = 0 in 9 of 10 cases (mean gain 0.74 mm at nu = 0.30, 0.89 mm at nu = 0.40). Leave-one-case-out choice of n from {0, -1, -2, -3, -4} picks -2 in every fold: held-out median 4.81 mm against 5.77 (nu = 0.30); at nu = 0.40, 5.53 against 6.52.
 - With a literature-range Poisson ratio (0.40) the heterogeneous model (5.53 mm) is better than the homogeneous model at 0.30 (5.77 mm), and gives a density error of 16.4 HU.
 - Limits: one parameter chosen on the same 10 cases (the leave-one-case-out choice is stable, but the cases are few); the landmark error is still far from the registration (1.5 mm) and the density error is not lower than one uniform J (16.9) in a clear way (16.1); the density field is the exhale CT, which in a COPD cohort includes emphysema, where tissue destruction would lower stiffness, so the sign may not hold in other cohorts; no 4DCT run; clip range 0.2 to 5 binds for large |n|.
+
+## 8. Stronger non-physical competitor: TPS-ICP (`scripts/tps_icp_control.py`, December 16, 2026)
+
+Non-rigid ICP of each exhale lobe surface to the inhale lobe surface with thin-plate-spline regularization (25 iterations, smoothing annealed from 1e6 to a final value, centroid translation start, outlier rejection); no elasticity, no mass, no sliding rule. Final smoothing 1e5, 1e4 or 1e3 per run; the best single value over the 10 cases (1e4) was kept, chosen after seeing the results. Median over cases of the per-case median landmark error, mm:
+
+| Data | No registration | Radial correspondence | Elastic, homogeneous (nu 0.30, n = 0) | TPS-ICP (1e4) | Elastic, n = -2 (nu 0.30) |
+|---|---|---|---|---|---|
+| COPDgene | 22.79 | 6.82 | 5.77 | 5.36 | 4.81 |
+| 4DCT T50 to T00 | 6.76 | 2.91 | 2.30 | 2.30 | not run |
+
+- A regularized surface registration matches or beats the homogeneous elastic solve: on COPDgene it is lower in 7 of 10 cases (mean difference 0.37 mm); on 4DCT the two are equal (elastic lower in 4 of 10, mean difference 0.06 mm).
+- The earlier statement that the elastic sliding beats a non-physical correspondence by about 1 mm holds only against the weak radial competitor. Against TPS-ICP, the homogeneous elastic model shows no advantage.
+- The density-dependent elastic model (n = -2) is lower than TPS-ICP in 7 of 10 COPDgene cases (mean difference 0.37 mm). Both choices (n, final smoothing) were made on the same cases, so this is a small and not yet independent margin.
+- Not tried: surface registration with additional constraints (vessels, airways, fissures), which the vessel-matching pipeline uses and which gives 3.7 mm (COPDgene) and 1.84 mm (4DCT).
+
+## 9. Poisson ratio at tidal strain, and the bounded fit
+
+4DCT (T50 to T00, tidal breathing, 10 cases), homogeneous elastic model, median of case medians: nu 0.30: 2.27 mm; nu 0.40: 2.29 mm; nu 0.45: 2.50 mm.
+- At tidal strain a literature Poisson ratio (0.40) costs nothing; on COPDgene (volume ratio 1.25 to 2.06) it costs 0.75 mm (5.77 to 6.52). This agrees with a finite-strain explanation (linear elasticity is a small-strain law) but does not prove it.
+- Bounded fit on COPDgene, parameters restricted to nu in [0.40, 0.45] and n in [-3, -1]: best is nu = 0.40, n = -2 at 5.53 mm; unrestricted (nu down to 0.30): 4.81 mm. The restriction costs 0.72 mm on COPDgene and about 0.02 mm at nu = 0.40 on 4DCT (n = -2 was not run on 4DCT).
+- Leave-one-case-out choice of n selects -2 in every fold at both Poisson ratios.
