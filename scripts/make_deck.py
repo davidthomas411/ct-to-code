@@ -568,7 +568,16 @@ S_t_phase = f"""<h2>4DCT across the breathing cycle (T00 to T40 against T50)</h2
 <li>Both models sit at 1.4 to 2.6 mm regardless of amplitude. Where the unregistered error is below about 2.5 mm (T30, T40) they give no gain; at T40 (1.26 mm) the model is worse than doing nothing, which puts the floor of this pipeline near 1.5 mm (landmark and segmentation accuracy and the 4.5 to 6 mm solver grid).</li>
 <li>Only T00 to T50 have landmarks; the second half of the cycle (T60 to T90) and hysteresis are not analyzed here. agy's CT-native pipeline segments all 10 phases and reports loop widths of about 1 mm, close to its tracking error.</li></ul>"""
 
-S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_t_phase, S_anim, S_t_recon, S_t_organ]
+
+xs = J("agy_xcheck/summary.json"); xm = xs["median_over_cases"]
+S_t_xcheck = f"""<h2>CT-native 4DCT pipeline, all 10 cases (rerun)</h2>
+{tab(["Case", "No registration", "Surface FEM", "Vessel matching", "My per-lobe FEM", "Leave-phase-out, volume", "Plus airflow", "Loop width T20 vs T80"], [row(r['case'], r['none'], r['surface_fem'], r['vessel_em_fem'], r['mine_ts_lobes'], r['lopo_1knob'], r['lopo_2knob'], r['hyst_T20_T80']) for r in xs['per_case']] + [row("median", xm['none'], xm['surface_fem'], xm['vessel_em_fem'], xm['mine_ts_lobes'], xm['lopo_1knob'], xm['lopo_2knob'], xm['hyst_T20_T80'])])}
+<p>Median landmark error in mm, T00 to T50, 300 landmarks (first four columns); the last three columns are against the pipeline's own tracked fields, not landmarks.</p>
+<ul><li>The CT-native pipeline (body, bones, lungs and vessels from the raw CT, no TotalSegmentator, no GPU) reproduced the earlier case 1 numbers exactly.</li>
+<li>Vessel matching is lower than the per-lobe model in 8 of 10 cases; case 8 is closest (3.24 against 3.46 mm).</li>
+<li>The airflow term lowers the leave-phase-out error in all 10 cases. Landmarks exist only at T00 and T50, so hysteresis is not checked against ground truth.</li></ul>"""
+
+S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_t_phase, S_t_xcheck, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
 S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]

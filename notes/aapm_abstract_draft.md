@@ -21,7 +21,7 @@ Case 1: about 99,000 numbers describe 3.4 million body voxels. Median Dice was 0
 
 ## Conclusion
 
-A thoracic CT can be written as a program of about 10^5 numbers that draws back to the scan and carries interpretable motion terms (rib hinges, lung expansion, pleural slip). Registration through the program (lobe surfaces and vessel trees) comes within about 2 mm of deformable registration in median landmark error on COPDgene and within about 1 mm on 4DCT; the sliding targets are observed inhale surfaces, so predicting the inhale scan from the exhale scan with a few parameters, and the diaphragm, density-gradient and viscous terms it needs, are the next step.
+A thoracic CT can be written as a program of about 10^5 numbers that draws back to the scan and carries interpretable motion terms (rib hinges, lung expansion, pleural slip). Registration through the program (lobe surfaces and vessel trees) comes within about 2 mm of deformable registration in median landmark error on COPDgene and within about 1 mm on 4DCT (vessel-tree matching, CT-native, 1.84 mm median over 10 cases against 6.77 mm unregistered); the sliding targets are observed inhale surfaces, so predicting the inhale scan from the exhale scan with a few parameters, and the diaphragm, density-gradient and viscous terms it needs, are the next step.
 
 ## What each number came from
 
@@ -36,11 +36,15 @@ A thoracic CT can be written as a program of about 10^5 numbers that draws back 
 | Volume ratios, density errors | results/density_vs_J.json (10 cases) |
 | Slip 13.74 mm, normal mismatch 2.1 mm | results/copd_01_pleura.json |
 | Landmark errors 22.79, 5.77, 3.71, 1.52 mm (10 COPDgene cases) | results/fem_copd_NN.json, results/copd_NN_vessel_match.json |
-| 4DCT 6.77 to 2.28 mm (10 cases) | results/fem_d4_caseNN.json |
+| 4DCT 6.77 to 2.28 mm (10 cases, TotalSegmentator lobes) | results/fem_d4_caseNN.json |
+| 4DCT CT-native rerun, 10 cases: surface FEM 3.08, vessel matching 1.84 mm; leave-one-phase-out 1.42 (volume) and 1.10 mm (volume plus airflow); loop width T20 vs T80 2.29 mm | results/agy_xcheck/summary.json (scripts/xcheck_agy.py) |
+| Phases T00 to T40 against T50: 2.46, 2.60, 2.21, 2.08, 1.58 mm (elastic); atlas 3.08 to 1.40 mm | results/phase_analysis.json |
 | Prediction from volume change: 13.4 mm (COPDgene), 3.2 mm (4DCT), leave one out | results/lung_predict_fem.json |
 
 ## Open before submitting
 
+- Decide the single motion pipeline for the abstract: CT-native (agy; 1.84 mm on 4DCT, no TotalSegmentator) or TotalSegmentator lobes (2.27 mm). The CT-native one has COPDgene numbers only from vessel matching (3.71 mm); its COPDgene program has not been run end to end.
+- Hysteresis: the airflow term lowers the leave-phase-out error from 1.42 to 1.10 mm in all 10 cases, but against tracked fields, not landmarks; landmarks exist at T00 and T50 only. State it as a fit to tracked motion.
 - Programs, Dice and landmark errors for all 10 cases (now one case).
 - Motion: the program-based registration is at 3.7 mm (COPDgene) and 2.3 mm (4DCT). Say plainly that the sliding targets are observed inhale surfaces. The prediction version (exhale plus a few parameters, learned correction: 4.8 mm leave-one-out) is weaker.
 - Novelty wording: SMPL-family fits to CT with bones and organs (BOSS, a 2026 digital twin), vessel-tree registration and 5DCT exist (notes/literature.md). The claim is the tissue layer (materials, density, expansion, slip) on a kinematic tree, scored on the same scans.
