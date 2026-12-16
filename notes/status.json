@@ -184,6 +184,10 @@
    ],
    "items": [
     {
+     "item": "Choose the abstract: B (what the physics adds, with the program as setup) recommended; see notes/aapm_options_and_plan.md",
+     "why": "Sets the next two weeks"
+    },
+    {
      "item": "Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients",
      "why": "Sets the sample size and whether positives exist in the stored data"
     },

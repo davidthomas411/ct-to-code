@@ -47,6 +47,7 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 
 | Item | Why |
 |---|---|
+| Choose the abstract: B (what the physics adds, with the program as setup) recommended; see notes/aapm_options_and_plan.md | Sets the next two weeks |
 | Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients | Sets the sample size and whether positives exist in the stored data |
 | Server access or a run of scripts/server_run.sh | Failure rate and timing of the batch runner on many scans |
 | Abstract scope: program and motion explanation (supported) with triage as outlook | Decides what the January 26, 2027 abstract states |
