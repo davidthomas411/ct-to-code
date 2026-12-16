@@ -1,0 +1,167 @@
+{
+ "updated": "December 16, 2026",
+ "note": "Numbers are medians over cases of per-case medians unless stated. Evidence files are in results/ (not tracked) or notes/.",
+ "sections": [
+  {
+   "title": "Done",
+   "columns": [
+    "status",
+    "item",
+    "result",
+    "evidence"
+   ],
+   "items": [
+    {
+     "status": "Done",
+     "item": "Anatomy program from chest CT",
+     "result": "About 97,000 to 99,000 numbers per COPDgene case; Dice skin 0.987, lungs 0.945, ribs 0.80, vertebrae 0.82; drawn back R2 0.69 (case 1)",
+     "evidence": "results/copd_01_*.json; README"
+    },
+    {
+     "status": "Done",
+     "item": "Batch runner and server driver",
+     "result": "One scan in about 160 s with masks supplied; resumable; features equal the single-scan pipeline for ribs, vertebrae, lungs on case 2. Not run on the server",
+     "evidence": "scripts/batch_phantom.py, scripts/server_run.sh"
+    },
+    {
+     "status": "Done",
+     "item": "Breath-hold motion given the observed inhale surfaces",
+     "result": "COPDgene 22.8 mm unregistered, 5.8 elastic, 3.7 with vessel matching, 1.5 GPU registration. 4DCT 6.77 unregistered, 1.84 CT-native vessel matching",
+     "evidence": "results/fem_copd_NN.json, results/agy_xcheck/summary.json"
+    },
+    {
+     "status": "Negative",
+     "item": "Prediction of motion from one CT",
+     "result": "Mean field of other patients 13.56 mm (COPDgene), 3.45 mm (4DCT); adding the lung volume change improves by 0.2 mm or less",
+     "evidence": "results/lung_predict_fem_nodriver.json"
+    },
+    {
+     "status": "Negative",
+     "item": "Phase from one image by lung size",
+     "result": "Cycle-position error 0.30, the same as predicting the mean; with the patient's own range 0.094",
+     "evidence": "results/phase_from_image.json"
+    },
+    {
+     "status": "Mixed",
+     "item": "Physical consistency of the elastic field",
+     "result": "Mean J matches volume ratio (0.03); density error 83 to about 18 HU, but one uniform J gives 17 HU; folds in 0.15% of lung voxels; regional J correlation 0.34",
+     "evidence": "results/physical_check.json"
+    },
+    {
+     "status": "Mixed",
+     "item": "Poisson ratio inside literature range",
+     "result": "0.40: density error 15.7 HU (from 17.9), landmark error 6.5 mm (from 5.8); 0.49 degrades everything",
+     "evidence": "results/physical_check_nu0*.json"
+    },
+    {
+     "status": "Done",
+     "item": "Interpolation control",
+     "result": "Smoothed thin-plate fill of the same boundary displacements 5.84 mm against 5.77 elastic; without the tangential slip 18.6 mm: the gain comes from the sliding at the boundary",
+     "evidence": "results/interp_control_*.json"
+    },
+    {
+     "status": "Done",
+     "item": "Surface-correspondence control",
+     "result": "Radial correspondence 6.82 mm (COPDgene), 2.91 (4DCT) against 5.77 and 2.29 elastic; elastic lower in 19 of 20 cases, by about 1 mm",
+     "evidence": "results/surface_corr_*.json"
+    },
+    {
+     "status": "Done",
+     "item": "Population model, first version",
+     "result": "9 cases, 4,370 numbers, PCA; held-out error falls most for vessel summary and skin, little for lungs; no sampling or realism test",
+     "evidence": "results/population_pca2.json"
+    },
+    {
+     "status": "Done",
+     "item": "Literature and planning notes",
+     "result": "Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot)",
+     "evidence": "notes/*.md"
+    }
+   ]
+  },
+  {
+   "title": "In progress",
+   "columns": [
+    "status",
+    "item",
+    "detail"
+   ],
+   "items": [
+    {
+     "status": "Running",
+     "item": "Density-dependent E in the elastic lung",
+     "detail": "E proportional to (density / reference)^n, n = 0, 1, 2, 3, on the 10 COPDgene cases (n = 0 reproduces the homogeneous result: case 3, 3.27 mm; n = 2 on case 3: 3.93 mm). Full sweep running; scored by landmark error and the density test"
+    }
+   ]
+  },
+  {
+   "title": "Next",
+   "columns": [
+    "order",
+    "item",
+    "needs"
+   ],
+   "items": [
+    {
+     "order": "1",
+     "item": "Stronger non-physical competitor for the sliding step (regularized surface registration)",
+     "needs": "Code only"
+    },
+    {
+     "order": "2",
+     "item": "Fit the few physical constants inside literature bounds; held-out comparison with the unbounded fit",
+     "needs": "Code only"
+    },
+    {
+     "order": "3",
+     "item": "100-scan batch run for failure rate and timing",
+     "needs": "GPU server access (you)"
+    },
+    {
+     "order": "4",
+     "item": "4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines",
+     "needs": "Download of about 4DCT series; code"
+    },
+    {
+     "order": "5",
+     "item": "Tumor displacement: physics against location regression on 4D-Lung",
+     "needs": "Item 4"
+    },
+    {
+     "order": "6",
+     "item": "Fix case 10 skeleton failure; sample and check phantoms from the population model",
+     "needs": "Code only"
+    }
+   ]
+  },
+  {
+   "title": "Needs you",
+   "columns": [
+    "item",
+    "why"
+   ],
+   "items": [
+    {
+     "item": "Merge the agy branch (2 new commits: 6412469, 5616ab7)",
+     "why": "Reviewed: README conflict only (keep both sides); closed-contour change checked on COPDgene case 1 (Dice 0.9957 before, 0.9955 after); no hardcoded paths; scripts compile; their own numbers not rerun"
+    },
+    {
+     "item": "Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients",
+     "why": "Sets the sample size and whether positives exist in the stored data"
+    },
+    {
+     "item": "Server access or a run of scripts/server_run.sh",
+     "why": "Failure rate and timing of the batch runner on many scans"
+    },
+    {
+     "item": "Abstract scope: program and motion explanation (supported) with triage as outlook",
+     "why": "Decides what the January 26, 2027 abstract states"
+    },
+    {
+     "item": "Permission to show DIR-Lab images; AAPM length and figure rules; co-author review",
+     "why": "Abstract submission"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+# CT-to-code: status
+
+Updated December 16, 2026. Numbers are medians over cases of per-case medians unless stated. Evidence files are in results/ (not tracked) or notes/.
+
+## Done
+
+| Status | Item | Result | Evidence |
+|---|---|---|---|
+| Done | Anatomy program from chest CT | About 97,000 to 99,000 numbers per COPDgene case; Dice skin 0.987, lungs 0.945, ribs 0.80, vertebrae 0.82; drawn back R2 0.69 (case 1) | results/copd_01_*.json; README |
+| Done | Batch runner and server driver | One scan in about 160 s with masks supplied; resumable; features equal the single-scan pipeline for ribs, vertebrae, lungs on case 2. Not run on the server | scripts/batch_phantom.py, scripts/server_run.sh |
+| Done | Breath-hold motion given the observed inhale surfaces | COPDgene 22.8 mm unregistered, 5.8 elastic, 3.7 with vessel matching, 1.5 GPU registration. 4DCT 6.77 unregistered, 1.84 CT-native vessel matching | results/fem_copd_NN.json, results/agy_xcheck/summary.json |
+| Negative | Prediction of motion from one CT | Mean field of other patients 13.56 mm (COPDgene), 3.45 mm (4DCT); adding the lung volume change improves by 0.2 mm or less | results/lung_predict_fem_nodriver.json |
+| Negative | Phase from one image by lung size | Cycle-position error 0.30, the same as predicting the mean; with the patient's own range 0.094 | results/phase_from_image.json |
+| Mixed | Physical consistency of the elastic field | Mean J matches volume ratio (0.03); density error 83 to about 18 HU, but one uniform J gives 17 HU; folds in 0.15% of lung voxels; regional J correlation 0.34 | results/physical_check.json |
+| Mixed | Poisson ratio inside literature range | 0.40: density error 15.7 HU (from 17.9), landmark error 6.5 mm (from 5.8); 0.49 degrades everything | results/physical_check_nu0*.json |
+| Done | Interpolation control | Smoothed thin-plate fill of the same boundary displacements 5.84 mm against 5.77 elastic; without the tangential slip 18.6 mm: the gain comes from the sliding at the boundary | results/interp_control_*.json |
+| Done | Surface-correspondence control | Radial correspondence 6.82 mm (COPDgene), 2.91 (4DCT) against 5.77 and 2.29 elastic; elastic lower in 19 of 20 cases, by about 1 mm | results/surface_corr_*.json |
+| Done | Population model, first version | 9 cases, 4,370 numbers, PCA; held-out error falls most for vessel summary and skin, little for lungs; no sampling or realism test | results/population_pca2.json |
+| Done | Literature and planning notes | Lu 2005 and Lin 2019 read; 4D-Lung reviewed; parameter map with bounds; triage sample sizes (about 800 for a deployable classifier, 100 for a pilot) | notes/*.md |
+
+## In progress
+
+| Status | Item | Detail |
+|---|---|---|
+| Running | Density-dependent E in the elastic lung | E proportional to (density / reference)^n, n = 0, 1, 2, 3, on the 10 COPDgene cases (n = 0 reproduces the homogeneous result: case 3, 3.27 mm; n = 2 on case 3: 3.93 mm). Full sweep running; scored by landmark error and the density test |
+
+## Next
+
+| Order | Item | Needs |
+|---|---|---|
+| 1 | Stronger non-physical competitor for the sliding step (regularized surface registration) | Code only |
+| 2 | Fit the few physical constants inside literature bounds; held-out comparison with the unbounded fit | Code only |
+| 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
+| 4 | 4D-Lung: 4DCT and RT-structure readers, tumor ranges, session variability, anatomy-only predictor against mean and location baselines | Download of about 4DCT series; code |
+| 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 4 |
+| 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
+
+## Needs you
+
+| Item | Why |
+|---|---|
+| Merge the agy branch (2 new commits: 6412469, 5616ab7) | Reviewed: README conflict only (keep both sides); closed-contour change checked on COPDgene case 1 (Dice 0.9957 before, 0.9955 after); no hardcoded paths; scripts compile; their own numbers not rerun |
+| Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients | Sets the sample size and whether positives exist in the stored data |
+| Server access or a run of scripts/server_run.sh | Failure rate and timing of the batch runner on many scans |
+| Abstract scope: program and motion explanation (supported) with triage as outlook | Decides what the January 26, 2027 abstract states |
+| Permission to show DIR-Lab images; AAPM length and figure rules; co-author review | Abstract submission |

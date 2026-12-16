@@ -85,7 +85,8 @@ def hex8_stiffness(hz, hy, hx, E=1.0, nu=0.30):
 
 class VoxelElasticMesh:
     """Q1 hexahedral FEM mesh over a 3D boolean voxel mask."""
-    def __init__(self, mask, spacing_mm, E=1.0, nu=0.30):
+    def __init__(self, mask, spacing_mm, E=1.0, nu=0.30, elem_scale=None):
+        """elem_scale: optional (number of active voxels, in np.argwhere order) factor on E per element; default 1 (homogeneous)."""
         self.mask = mask.astype(bool)
         self.sp = np.asarray(spacing_mm, dtype=np.float64)
         self.shape = mask.shape
@@ -133,6 +134,7 @@ class VoxelElasticMesh:
         rr = np.repeat(edofs, 24, axis=1).ravel()
         cc = np.tile(edofs, (1, 24)).ravel()
         vv = np.tile(Ke.ravel(), self.ne)
+        if elem_scale is not None: vv = vv * np.repeat(np.asarray(elem_scale, dtype=np.float64), 576)
         self.K = coo_matrix((vv, (rr, cc)), shape=(3 * self.nn, 3 * self.nn)).tocsr()
         self.K_diag_scale = float(np.median(self.K.diagonal()))
 
