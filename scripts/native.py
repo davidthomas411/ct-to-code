@@ -6,16 +6,22 @@ so a working-grid mask is resampled onto the native grid with the identity trans
 """
 import numpy as np, SimpleITK as sitk
 
-try:
-    from local_config import DIBH        # untracked file with the local path of the dibh-itv data folder
-except ImportError:
-    import os; DIBH = os.environ.get("DIBH_DIR", "../dibh-itv")
+import os
+if os.environ.get("DIBH_DIR"):
+    DIBH = os.environ["DIBH_DIR"]            # set by batch_phantom.py: a per-scan folder with the dibh-itv layout
+else:
+    try:
+        from local_config import DIBH        # untracked file with the local path of the dibh-itv data folder
+    except ImportError:
+        DIBH = "../dibh-itv"
 IN_PLANE = [0.625, 0.645, 0.652, 0.590, 0.647, 0.633, 0.625, 0.586, 0.664, 0.742]
 LOBES = ["lung_upper_lobe_left", "lung_lower_lobe_left", "lung_upper_lobe_right", "lung_middle_lobe_right", "lung_lower_lobe_right"]
 
 
 def load_native(case, phase):
     """Return a SimpleITK float image in HU on the native grid, (z, y, x) as an array, spacing (s, s, 2.5) in sitk order."""
+    g = f"{DIBH}/data/native/copd{case}_{phase}.nii.gz"        # generic scan written by batch_phantom.py (HU, z up, origin 0)
+    if os.path.exists(g): return sitk.Cast(sitk.ReadImage(g), sitk.sitkFloat32)
     tag = "eBHCT" if phase == "exp" else "iBHCT"
     a = np.fromfile(f"{DIBH}/data/dirlab_copd/copd{case}/copd{case}/copd{case}_{tag}.img", dtype="<i2").reshape(-1, 512, 512)
     a = np.clip(a.astype(np.float32) - 1000.0, -1024, 3000)[::-1].copy()

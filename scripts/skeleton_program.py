@@ -64,6 +64,7 @@ for n in order: allm |= V[n]["mask"]; allp |= raster_ellipsoids(V[n]["ell"], sha
 tot = dict(ribs=len(rs), vertebrae=len(vs), numbers=int(nums), dice_union=round(float(dice(allp, allm)), 3), rib_dice_median=round(float(np.median([r["dice"] for r in rs])), 3),
            vertebra_dice_median=round(float(np.median([v["dice"] for v in vs])), 3), seconds=round(time.time() - t0))
 open(out + "_exp.py", "w").write("\n".join(lines) + "\n"); json.dump(dict(total=tot, ribs=rs, vertebrae=vs), open(out + "_exp.json", "w"), indent=1); print(tot, flush=True)
+if os.environ.get("EXP_ONLY"): sys.exit(0)      # single-phase scan: skip the exhale-to-inhale hinge fit and the figure
 
 # ---- hinge fit, exhale -> inhale
 Vi, ribs_i, _, _ = build("insp"); common = [n for n in order if n in Vi]

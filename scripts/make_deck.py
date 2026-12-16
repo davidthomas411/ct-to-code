@@ -577,10 +577,29 @@ S_t_xcheck = f"""<h2>CT-native 4DCT pipeline, all 10 cases (rerun)</h2>
 <li>Vessel matching is lower than the per-lobe model in 8 of 10 cases; case 8 is closest (3.24 against 3.46 mm).</li>
 <li>The airflow term lowers the leave-phase-out error in all 10 cases. Landmarks exist only at T00 and T50, so hysteresis is not checked against ground truth.</li></ul>"""
 
+S_params = f"""<h2>The program on one page: equations and parameters</h2>
+<pre>Draw      I_hat(x) = sum over parts k of  1[ x in g_k(theta_k, phi) ] * h_k(x; psi_k)      g: geometry, h: HU of the part, phi: pose
+Fit       P* = argmin_P  d(I_hat, I) + lambda * R(P)                                          staged by hand today, not one optimization
+Move      x' = x + u(x);   div(sigma) = 0,  sigma = C(E, nu) eps(u);   sliding at the pleura
+Density   rho_exp(x) = J(x) rho_insp(x + u(x)),   J = det(I + grad u)</pre>
+{tab(["Part", "Equation", "Parameters", "Numbers, case 1"], [
+    row("Vessel tree", "tube = union of balls B(c(s), r(s)) along each branch polyline; each branch has a parent id", "4 per point: z, y, x, r", f"{rcn['vessel_tree']:,}"),
+    row("Ribs and vertebrae", "rib: elliptic section every 3 mm along its centerline; vertebra: 12 ellipsoids, (x-c)' R S^-2 R' (x-c) &le; 1", "rib 6 per section (center, a, b, angle); vertebra 15 per ellipsoid", f"{rcn['ribs_and_vertebrae']:,}"),
+    row("Other bones", "tubes and spheres, as for vessels", "4 per point", f"{rcn['other_bones']:,}"),
+    row("Lung surfaces", "r(direction) = sum over l &le; 12, m of c_lm Y_lm; a point is inside when its distance from the center is &le; r", "169 coefficients + center, per surface", "2 x 172 = 344"),
+    row("Skin", "closed contour in each slice", "points of the contour", f"{rcn['body_contour']:,}"),
+    row("Material", "HU of a part = its mean (SD recorded); lung density = polynomial in position", "1 mean per structure; 10 terms per lung", f"{rcn['lung_density_polynomial']}"),
+    row("Motion", "spine: rigid transform; rib: x' = j + R(a, theta)(x - j); lung: elastic body per lobe, sliding contact", "6 (spine) + 1 angle per rib + elastic constants (nu = 0.3)", "about 30 for the skeleton")])}
+<div class="k">How to explain it in one minute</div>
+<ol><li>A CT is about {voxels_native / 1e6:.0f} million voxel values. The program writes the same scan as about {tot_nums // 1000},000 numbers that each mean something: tubes, ellipsoids and surfaces, each with a material.</li>
+<li>Drawing the program back gives an image, and the fit makes that image match the CT. The first line above says only this: draw every part and fill it with its HU.</li>
+<li>Parts have joints, so they can move: ribs rotate about their hinge and the lungs expand. Physics is applied to the parts, not to voxels.</li>
+<li>Every scan gives the same list in the same order, so scans become points in one space. That allows sampling new patients, and it is the aim: phantoms with known ground truth.</li></ol>
+<p>Not shown as done: the joint fit of all parts (the fit is staged by hand), the diaphragm term, and the pleural friction constant.</p>"""
 S_terms = [S_t0, S_t_body, S_t_lung, S_t_rib, S_t_ribs, S_t_vert, S_t_vessel, S_t_fault, S_t_mat, S_t_jac, S_t_hinge, S_t_pleura, S_motion, S_t_learn, S_t_fem, S_t_pred, S_t_phase, S_t_xcheck, S_anim, S_t_recon, S_t_organ]
 
 S_idea, S_new, S_prior, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_all, S_nc = S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], S[9], S[10], S[11], S[12]
-S = [S_title, S_formal, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]
+S = [S_title, S_formal, S_params, S_layers, S_idea, S_rep, S_fit, *S_terms, S_new, S_prior, S_google, S_head, S_data, S_v1, S_v2, S_v3, S_v4, S_b1, S_b2, S_sk, S_sk2, S_body, S_lung, S_vent, S_vent2, S_dens, S_hyst, S_floor, S_smpl, S_all, S_int, S_prio2, S_nc]
 css = """:root{--paper:#fff;--paper2:#f6f6f6;--ink:#111;--text:#1f1f1f;--muted:#5c5c5c;--accent:#0b5fd1;--rule:#e3e3e3;--line:#c9c9c9}
 @media(prefers-color-scheme:dark){:root{--paper:#121212;--paper2:#1c1c1c;--ink:#f2f2f2;--text:#e6e6e6;--muted:#a8a8a8;--accent:#7fb3ff;--rule:#303030;--line:#4a4a4a}}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--text);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
@@ -601,9 +620,12 @@ p.onclick=function(){go(i-1)};n.onclick=function(){go(i+1)};
 document.addEventListener('keydown',function(e){if(e.key=='ArrowRight'||e.key=='PageDown'){e.preventDefault();go(i+1)}if(e.key=='ArrowLeft'||e.key=='PageUp'){go(i-1)}});
 window.addEventListener('hashchange',function(){var k=(parseInt(location.hash.slice(1))||1)-1;if(k!=i)go(k)});
 go((parseInt(location.hash.slice(1))||1)-1);"""
-html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CT-to-code</title><style>' + css + '</style></head><body>'
+def build(sl):
+    return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CT-to-code</title><style>' + css + '</style></head><body>'
         '<header><strong>CT-to-code</strong><span>December 15, 2026</span></header>'
-        + "".join(f'<section class="slide">{x}</section>' for x in S)
+        + "".join(f'<section class="slide">{x}</section>' for x in sl)
         + '<nav><button id="p">Previous</button><span id="c"></span><button id="n">Next</button></nav><script>' + js + '</script></body></html>')
+html = build(S)
 open(f"{R}/ct_to_code_deck.html", "w", encoding="utf-8").write(html)
+open(f"{R}/parameters_slide.html", "w", encoding="utf-8").write(build([S_params]))
 print("wrote", f"{R}/ct_to_code_deck.html", len(html) // 1024, "kB", len(S), "slides")
