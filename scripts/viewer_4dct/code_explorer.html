@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CT-to-Code — Live 23-Slider 4D CT Code Explorer</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #131822;
+      --panel2: #19202e;
+      --border: #263144;
+      --text: #e6edf3;
+      --muted: #8b98ad;
+      --accent: #2f81f7;
+      --cyan: #38bdf8;
+      --green: #3fb950;
+      --amber: #f59e0b;
+      --red: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0; background: var(--bg); color: var(--text);
+      font: 13px/1.38 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .wrap { max-width: 1620px; margin: 0 auto; padding: 10px 14px 20px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .sub { color: var(--muted); font-size: 11.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .nav-btn {
+      background: var(--panel2); border: 1px solid var(--border); color: var(--cyan);
+      padding: 5px 11px; border-radius: 7px; text-decoration: none; font-weight: 600; font-size: 12px;
+    }
+    .nav-btn:hover { border-color: var(--cyan); }
+
+    /* Patient & Cohort Strip */
+    .top-bar {
+      margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+    }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .seg button {
+      background: var(--panel2); border: 0; border-right: 1px solid var(--border);
+      color: var(--muted); padding: 4px 9px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--accent); color: #fff; }
+    .pat-strip { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+    .pat-btn {
+      background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+      padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; line-height: 1.2;
+    }
+    .pat-btn:hover { border-color: var(--cyan); }
+    .pat-btn.active { background: #1c3a63; border-color: var(--cyan); color: #fff; }
+    .pat-btn .tiny { font-size: 9.5px; color: var(--muted); font-weight: 400; }
+    .pat-btn.active .tiny { color: #bae6fd; }
+
+    /* Main Split: Left Viewports (7 cols), Right 23 Sliders (5 cols) */
+    .main-grid {
+      margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: 10px; align-items: start;
+    }
+    @media (max-width: 1150px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .card-title { font-weight: 700; font-size: 13px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .btn {
+      background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+      padding: 4px 9px; border-radius: 6px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+    }
+    .btn:hover { border-color: var(--cyan); }
+    .btn.on { background: var(--green); border-color: var(--green); color: #051308; }
+    .btn.preset-hi { border-color: var(--cyan); color: var(--cyan); }
+    .slice-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: #0e131c; border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; margin-bottom: 7px;
+    }
+    .sl-ctrl { display: flex; align-items: center; gap: 5px; flex: 1 1 0%; min-width: 0; }
+    .sl-lbl { font-size: 11px; color: var(--cyan); font-weight: 600; white-space: nowrap; }
+    .sl-ctrl input[type="range"] { flex: 1 1 auto; min-width: 40px; width: 100%; height: 4px; accent-color: var(--cyan); cursor: pointer; margin: 0; }
+    .step-btn { padding: 2px 7px; font-size: 12px; line-height: 1.1; flex-shrink: 0; }
+    .sl-num { font-size: 11px; color: var(--text); min-width: 54px; text-align: right; white-space: nowrap; flex-shrink: 0; }
+
+    .views-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .views-pair.single { grid-template-columns: 1fr; }
+    .cv-wrap {
+      background: #05070b; border: 1px solid var(--border); border-radius: 8px; padding: 6px;
+      display: flex; flex-direction: column; gap: 4px; position: relative;
+    }
+    .cv-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    canvas.ct-cv { width: 100%; height: auto; border-radius: 5px; display: block; background: #000; }
+
+    /* Live Equation + Readout */
+    .eq-box {
+      margin-top: 8px; background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      font-size: 11.5px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center;
+    }
+
+    /* 10-Patient x 23-Parameter Barcode Matrix */
+    .matrix-card { margin-top: 10px; }
+    #heatmapCv { width: 100%; height: 155px; display: block; border-radius: 6px; background: #0b0e14; cursor: pointer; }
+
+    /* 23 Interactive Sliders Panel */
+    .sliders-card { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 90px); overflow-y: auto; }
+    .grp-box { border: 1px solid var(--border); background: var(--panel2); border-radius: 8px; padding: 7px 9px; }
+    .grp-hdr {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;
+      font-size: 11px; font-weight: 700; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .sl-row {
+      display: grid; grid-template-columns: 128px 1fr 56px; align-items: center; gap: 8px; margin: 3.5px 0;
+    }
+    .sl-name { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sl-track-wrap { position: relative; height: 22px; display: flex; flex-direction: column; justify-content: center; }
+    .sl-dots {
+      position: relative; height: 8px; width: 100%; margin-bottom: 1px;
+    }
+    .sl-dot {
+      position: absolute; top: 1px; width: 6px; height: 6px; border-radius: 50%;
+      transform: translateX(-50%); background: rgba(148,163,184,0.45); cursor: pointer;
+    }
+    .sl-dot:hover { background: #fff; transform: translateX(-50%) scale(1.4); z-index: 3; }
+    .sl-dot.cur {
+      background: var(--cyan); width: 8px; height: 8px; top: 0px;
+      box-shadow: 0 0 6px var(--cyan); z-index: 2;
+    }
+    input[type="range"].p-sl {
+      width: 100%; margin: 0; height: 4px; accent-color: var(--accent); cursor: pointer;
+    }
+    .sl-val { font-size: 10.5px; text-align: right; color: var(--muted); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>&#9889; 4D Thoracic CT Code Explorer <span style="font-size:11px;font-weight:600;color:var(--cyan);background:#17253b;padding:2px 7px;border-radius:99px;border:1px solid #264873">Real-Time JS 3D Decoder &bull; 23 Numbers</span></h1>
+      <div class="sub">Slide any of the 23 CT Code numbers to deform the 3D thorax (5 lobes + fissures, 24 ribs, 15 vertebrae, dermis/fascia, airways, vessels &amp; breathing pose) live &amp; compare across the 10-patient cohorts</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <a href="/" class="nav-btn">&larr; Back to 4D Case Viewer</a>
+    </div>
+  </header>
+
+  <div class="top-bar">
+    <div class="seg" id="cohort-seg">
+      <button data-c="4dct" class="active">DIR-Lab 4DCT (10)</button>
+      <button data-c="copd">COPDgene (10)</button>
+    </div>
+    <div id="pat-strip" class="pat-strip"></div>
+  </div>
+
+  <div class="main-grid">
+    <!-- Left Column: Live Real CT vs Decoded CT Code + Barcode -->
+    <div>
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title" id="vp-title">Loading CT Code Basis...</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn preset-hi" id="btn-fit">Patient Code (23)</button>
+            <button class="btn" id="btn-lopo">Held-Out LOPO Code</button>
+            <button class="btn" id="btn-skin0">0 mGy Skin &rarr; Internal</button>
+            <button class="btn" id="btn-mean">Mean Human (K=0)</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="seg" id="plane-seg">
+            <button data-p="both" class="active">Coronal + Axial</button>
+            <button data-p="cor">Coronal</button>
+            <button data-p="ax">Axial</button>
+            <button data-p="sag">Sagittal</button>
+          </div>
+          <div class="seg" id="cmode-seg">
+            <button data-m="side" class="active">Real CT | Code</button>
+            <button data-m="swipe">Swipe Curtain</button>
+            <button data-m="diff">Diff (&plusmn;300 HU)</button>
+          </div>
+          <div class="seg" id="win-seg">
+            <button data-w="lung" class="active">Lung</button>
+            <button data-w="body">Body</button>
+            <button data-w="bone">Bone</button>
+          </div>
+          <button class="btn" id="btn-breath">&#9654; Breathe 4D (&theta;<sub>1</sub>,&theta;<sub>2</sub>)</button>
+          <div class="seg">
+            <button id="ph-prev" title="Previous breathing phase">&lsaquo;</button>
+            <button id="btn-phase" title="Toggle Exhale / Inhale" style="color:var(--text)">T50 (0%)</button>
+            <button id="ph-next" title="Next breathing phase">&rsaquo;</button>
+          </div>
+        </div>
+
+        <div class="slice-bar" id="slice-bar" title="Drag sliders or scroll mouse wheel on any CT pane to scrub 3D slices">
+          <div class="sl-ctrl" id="wrap-sl-cor">
+            <span class="sl-lbl">Cor (A&rarr;P)</span>
+            <button class="btn step-btn" id="cor-prev" title="Previous coronal slice">&lsaquo;</button>
+            <input id="rng-cor" type="range" min="0" max="127" value="65" />
+            <button class="btn step-btn" id="cor-next" title="Next coronal slice">&rsaquo;</button>
+            <span class="mono sl-num" id="num-cor">66 / 128</span>
+          </div>
+          <div class="sl-ctrl" id="wrap-sl-ax">
+            <span class="sl-lbl">Ax (S&rarr;I)</span>
+            <button class="btn step-btn" id="ax-prev" title="Previous axial slice">&lsaquo;</button>
+            <input id="rng-ax" type="range" min="0" max="127" value="69" />
+            <button class="btn step-btn" id="ax-next" title="Next axial slice">&rsaquo;</button>
+            <span class="mono sl-num" id="num-ax">70 / 128</span>
+          </div>
+          <div class="sl-ctrl" id="wrap-sl-sag" style="display:none">
+            <span class="sl-lbl">Sag (R&rarr;L)</span>
+            <button class="btn step-btn" id="sag-prev" title="Previous sagittal slice">&lsaquo;</button>
+            <input id="rng-sag" type="range" min="0" max="143" value="53" />
+            <button class="btn step-btn" id="sag-next" title="Next sagittal slice">&rsaquo;</button>
+            <span class="mono sl-num" id="num-sag">54 / 144</span>
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:6px;font-size:11.5px;color:var(--muted)">
+          <label style="cursor:pointer"><input id="chk-lobes" type="checkbox" checked /> 5-Lobe Fissure Contours</label>
+          <label style="cursor:pointer"><input id="chk-fascia" type="checkbox" /> Deep Fascia</label>
+          <label style="cursor:pointer"><input id="chk-ribs" type="checkbox" /> 24-Rib Centers</label>
+          <label style="cursor:pointer"><input id="chk-ves" type="checkbox" checked /> Branching Vessels</label>
+          <span id="fps-lbl" class="mono" style="margin-left:auto;color:var(--green)">decode: -- ms</span>
+        </div>
+
+        <div id="views-container" class="views-pair">
+          <div class="cv-wrap" id="wrap-real">
+            <div class="cv-lbl"><span><strong style="color:#fff">Real Patient CT</strong> <span id="real-sub"></span></span><span class="mono" id="real-vol"></span></div>
+            <canvas id="cv-real" class="ct-cv" width="288" height="516"></canvas>
+          </div>
+          <div class="cv-wrap" id="wrap-code">
+            <div class="cv-lbl"><span><strong style="color:var(--cyan)">Live Decoded CT Code</strong> <span id="code-sub"></span></span><span class="mono" id="code-perf"></span></div>
+            <canvas id="cv-code" class="ct-cv" width="288" height="516"></canvas>
+          </div>
+        </div>
+
+        <div class="eq-box mono">
+          <span>w(&beta;,&theta;) = w&#772; + &Sigma;<sub>1..15</sub> &beta;<sub>k</sub>B<sub>k</sub> + &theta;<sub>1</sub>P<sub>vol</sub> + &theta;<sub>2</sub>P<sub>chest</sub> &nbsp;|&nbsp; &rho;<sub>lung</sub> = &rho;<sub>0</sub> e<sup>-&theta;<sub>1</sub></sup></span>
+          <span id="eq-metrics" style="color:var(--cyan)">23 numbers (~300,000&times;)</span>
+        </div>
+      </div>
+
+      <!-- 10-Patient x 23-Parameter Barcode Comparison -->
+      <div class="card matrix-card">
+        <div class="card-head" style="margin-bottom:4px">
+          <span class="card-title">10-Patient Cohort CT Code Fingerprints (Click a Patient Row to Load)</span>
+          <span class="sub">Blue = negative SD / small &bull; Red = positive SD / large &bull; Highlight = active patient</span>
+        </div>
+        <canvas id="heatmapCv" width="900" height="165"></canvas>
+      </div>
+    </div>
+
+    <!-- Right Column: All 23 Sliders with Inline 10-Patient Dot Distributions -->
+    <div class="card sliders-card">
+      <div class="card-head" style="margin-bottom:2px">
+        <span class="card-title">All 23 Interactive CT Code Sliders</span>
+        <span class="sub">Dots on tracks = 10 cohort patients</span>
+      </div>
+      <div id="sliders-root"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const WINS = {
+  lung: [-1024, 200],
+  body: [-350, 350],
+  bone: [-200, 600],
+};
+const LOBE_COLS = [null, "#38bdf8", "#06b6d4", "#34d399", "#fbbf24", "#a78bfa"];
+
+let META = null;
+let BASIS = null; // Float32Array (18 * 63912)
+let W_CUR = null; // Float32Array (63912)
+let PAT_CACHE = {};
+let CUR_PAT_DATA = null;
+
+const S = {
+  cohort: "4dct",
+  pid: "4dct_01",
+  plane: "both",      // both | cor | ax | sag
+  cmode: "side",      // side | swipe | diff
+  win: "lung",
+  iz: 69,             // 0..127 Axial (S->I)
+  iy: 65,             // 0..127 Coronal (A->P)
+  ix: 53,             // 0..143 Sagittal (R->L)
+  cycleIdx: 0,        // 0..9 in active patient's real_phases breathing loop
+  swipeFrac: 0.5,
+  showLobes: true,
+  showFascia: false,
+  showRibs: false,
+  showVes: true,
+  breathing: false,
+  breathTimer: null,
+  params: new Float64Array(23), // 0..5: frame6, 6..20: beta_15, 21..22: theta_2
+};
+
+function getCohortPatients() {
+  return META.patients.filter(p => p.cohort === S.cohort);
+}
+
+function getActivePatient() {
+  return META.patients.find(p => p.pid === S.pid);
+}
+
+function paramValForPatient(p, pIdx) {
+  if (pIdx < 6) return p.frame6[pIdx];
+  if (pIdx < 21) return p.beta_fit[pIdx - 6];
+  return p.theta_insp[pIdx - 21]; // note: default exhale has 0, so heatmap uses inhale excursion theta_insp
+}
+
+function getActivePhaseEntry(pat) {
+  const rp = pat && pat.real_phases;
+  if (!rp || !rp.length) return { frame_idx: 0, short: "Exhale", label: "Real Exhale CT", frac: 0, vol_L: pat ? pat.vol_exp_L : 0, theta: [0, 0] };
+  return rp[Math.max(0, Math.min(rp.length - 1, S.cycleIdx))];
+}
+
+let _COR_BUF = null;
+let _SAG_BUF = null;
+
+function getRealPlanesForCycle(pat) {
+  const sl = CUR_PAT_DATA.slices;
+  const ph = getActivePhaseEntry(pat);
+  const f = ph.frame_idx;
+  if (sl.vol_4d) {
+    const [, NZ, NY, NX] = sl.vol_4d.shape;
+    const v = sl.vol_4d.data;
+    const fOff = f * NZ * NY * NX;
+    const iz = Math.max(0, Math.min(NZ - 1, S.iz));
+    const iy = Math.max(0, Math.min(NY - 1, S.iy));
+    const ix = Math.max(0, Math.min(NX - 1, S.ix));
+    const axStart = fOff + iz * NY * NX;
+    const ax = { shape: [1, NY, NX], data: v.subarray(axStart, axStart + NY * NX) };
+    if (!_COR_BUF || _COR_BUF.length !== NZ * NX) _COR_BUF = new Uint8Array(NZ * NX);
+    for (let z = 0; z < NZ; z++) {
+      const src = fOff + (z * NY + iy) * NX;
+      _COR_BUF.set(v.subarray(src, src + NX), z * NX);
+    }
+    const cor = { shape: [1, NZ, NX], data: _COR_BUF };
+    if (!_SAG_BUF || _SAG_BUF.length !== NZ * NY) _SAG_BUF = new Uint8Array(NZ * NY);
+    for (let z = 0; z < NZ; z++) {
+      const zOff = fOff + z * NY * NX + ix;
+      const dst = z * NY;
+      for (let y = 0; y < NY; y++) _SAG_BUF[dst + y] = v[zOff + y * NX];
+    }
+    const sag = { shape: [1, NZ, NY], data: _SAG_BUF };
+    return { cor, ax, sag };
+  }
+  const viewFrame = obj => {
+    const [, nSl, H, W] = obj.shape;
+    const stride = nSl * H * W;
+    return { shape: [nSl, H, W], data: obj.data.subarray(f * stride, (f + 1) * stride) };
+  };
+  return { cor: viewFrame(sl.cor_4d), ax: viewFrame(sl.ax_4d), sag: viewFrame(sl.sag_4d) };
+}
+
+function updateSliceBarUI() {
+  const sc = (META && META.slice_coords) || {};
+  const NX = sc.nx || 144, NY = sc.ny || 128, NZ = sc.nz || 128;
+  S.iz = Math.max(0, Math.min(NZ - 1, S.iz));
+  S.iy = Math.max(0, Math.min(NY - 1, S.iy));
+  S.ix = Math.max(0, Math.min(NX - 1, S.ix));
+  document.getElementById("wrap-sl-cor").style.display = (S.plane === "both" || S.plane === "cor") ? "flex" : "none";
+  document.getElementById("wrap-sl-ax").style.display  = (S.plane === "both" || S.plane === "ax")  ? "flex" : "none";
+  document.getElementById("wrap-sl-sag").style.display = (S.plane === "sag") ? "flex" : "none";
+  const rCor = document.getElementById("rng-cor"), rAx = document.getElementById("rng-ax"), rSag = document.getElementById("rng-sag");
+  rCor.max = NY - 1; rCor.value = S.iy; document.getElementById("num-cor").textContent = `${S.iy + 1} / ${NY}`;
+  rAx.max  = NZ - 1; rAx.value  = S.iz; document.getElementById("num-ax").textContent  = `${S.iz + 1} / ${NZ}`;
+  rSag.max = NX - 1; rSag.value = S.ix; document.getElementById("num-sag").textContent = `${S.ix + 1} / ${NX}`;
+}
+
+function updatePhaseReadouts(pat) {
+  const ph = getActivePhaseEntry(pat);
+  document.getElementById("real-sub").textContent = `(${ph.label})`;
+  document.getElementById("real-vol").textContent = `${ph.vol_L.toFixed(2)} L`;
+  const btnPh = document.getElementById("btn-phase");
+  if (btnPh) {
+    btnPh.textContent = pat.cohort === "4dct" ? `${ph.short} (${Math.round(ph.frac * 100)}%)` : ph.short;
+  }
+}
+
+function setBreathingCycleIdx(newIdx, syncPoseSliders = true) {
+  const pat = getActivePatient();
+  if (!pat) return;
+  const nPh = (pat.real_phases && pat.real_phases.length) || 10;
+  S.cycleIdx = ((newIdx % nPh) + nPh) % nPh;
+  const ph = getActivePhaseEntry(pat);
+  if (syncPoseSliders) {
+    S.params[21] = ph.theta[0];
+    S.params[22] = ph.theta[1];
+    syncSlidersUI();
+  }
+  updatePhaseReadouts(pat);
+  renderDecodedOnly();
+}
+
+function loadPatientPreset(mode = "fit") {
+  const p = getActivePatient();
+  if (!p) return;
+  for (let i = 0; i < 6; i++) S.params[i] = p.frame6[i];
+  const srcB = mode === "lopo" ? p.beta_lopo : mode === "skin0" ? p.beta_skin0mgy : mode === "mean" ? new Array(15).fill(0) : p.beta_fit;
+  for (let k = 0; k < 15; k++) S.params[6 + k] = srcB[k];
+  if (mode === "mean") {
+    const meanP = META.param_specs;
+    for (let i = 0; i < 6; i++) S.params[i] = meanP[i].mean;
+    S.cycleIdx = 0;
+    S.params[21] = 0; S.params[22] = 0;
+  } else {
+    const ph = getActivePhaseEntry(p);
+    S.params[21] = ph.theta[0];
+    S.params[22] = ph.theta[1];
+  }
+  syncSlidersUI();
+  renderAll();
+}
+
+async function selectPatient(pid) {
+  S.pid = pid;
+  S.cycleIdx = 0;
+  buildPatientStrip();
+  if (!PAT_CACHE[pid]) {
+    document.getElementById("vp-title").textContent = `Loading ${pid} 4D breathing real CT slices & vessels...`;
+    const buf = await fetch(`/api/code_explorer/patient/${pid}`).then(r => r.arrayBuffer());
+    const dv = new DataView(buf);
+    const hdrLen = dv.getUint32(0, true);
+    const hdrText = new TextDecoder().decode(new Uint8Array(buf, 4, hdrLen));
+    const hdr = JSON.parse(hdrText);
+    const u8 = new Uint8Array(buf, 4 + hdrLen);
+    const f32Off = 4 + hdrLen + hdr.u8_bytes;
+    const vesSegs = new Float32Array(buf, f32Off, hdr.n_ves * 9);
+    const slices = {};
+    let off = 0;
+    for (const [k, sh] of Object.entries(hdr.shapes)) {
+      const len = sh.reduce((a, b) => a * b, 1);
+      slices[k] = { shape: sh, data: u8.subarray(off, off + len) };
+      off += len;
+    }
+    PAT_CACHE[pid] = { slices, vesSegs, nVes: hdr.n_ves };
+  }
+  CUR_PAT_DATA = PAT_CACHE[pid];
+  updateSliderDots();
+  loadPatientPreset("fit");
+}
+
+function buildPatientStrip() {
+  const pts = getCohortPatients();
+  const root = document.getElementById("pat-strip");
+  root.innerHTML = pts.map(p => `
+    <button class="pat-btn ${p.pid === S.pid ? "active" : ""}" data-pid="${p.pid}">
+      <span>Case ${String(p.idx).padStart(2, "0")}</span>
+      <span class="tiny">R&sup2; ${p.lopo_scores.r2_in_body.toFixed(2)} &bull; ${p.vol_exp_L.toFixed(1)}L</span>
+    </button>
+  `).join("");
+  root.querySelectorAll(".pat-btn").forEach(b => {
+    b.onclick = () => selectPatient(b.dataset.pid);
+  });
+}
+
+function buildSlidersUI() {
+  const root = document.getElementById("sliders-root");
+  const groups = [];
+  const byGrp = new Map();
+  META.param_specs.forEach((sp, idx) => {
+    if (!byGrp.has(sp.group)) { byGrp.set(sp.group, []); groups.push(sp.group); }
+    byGrp.get(sp.group).push({ sp, idx });
+  });
+  let html = "";
+  for (const g of groups) {
+    html += `<div class="grp-box"><div class="grp-hdr"><span>${g}</span><span>${byGrp.get(g).length} params</span></div>`;
+    for (const { sp, idx } of byGrp.get(g)) {
+      html += `
+        <div class="sl-row">
+          <div class="sl-name" title="${sp.label}">${sp.label}</div>
+          <div class="sl-track-wrap">
+            <div class="sl-dots" id="dots-${idx}"></div>
+            <input class="p-sl" id="sl-${idx}" data-idx="${idx}" type="range" min="${sp.min}" max="${sp.max}" step="${sp.step}" value="${sp.mean}" />
+          </div>
+          <div class="sl-val mono" id="val-${idx}">0.00</div>
+        </div>`;
+    }
+    html += `</div>`;
+  }
+  root.innerHTML = html;
+  root.querySelectorAll(".p-sl").forEach(inp => {
+    inp.addEventListener("input", e => {
+      const idx = parseInt(e.target.dataset.idx);
+      S.params[idx] = parseFloat(e.target.value);
+      document.getElementById(`val-${idx}`).textContent = formatVal(idx, S.params[idx]);
+      if (idx === 21 || idx === 22) {
+        const pat = getActivePatient();
+        const rp = pat && pat.real_phases;
+        if (rp && rp.length) {
+          let bestK = 0, bestD = Infinity;
+          const nScan = Math.min(6, rp.length);
+          for (let k = 0; k < nScan; k++) {
+            const d = Math.abs(rp[k].theta[0] - S.params[21]) + 0.5 * Math.abs(rp[k].theta[1] - S.params[22]);
+            if (d < bestD) { bestD = d; bestK = k; }
+          }
+          S.cycleIdx = bestK;
+          updatePhaseReadouts(pat);
+        }
+      }
+      renderDecodedOnly();
+    });
+  });
+}
+
+function formatVal(idx, v) {
+  if (idx < 6) return v.toFixed(0);
+  if (idx >= 21) return (v >= 0 ? "+" : "") + v.toFixed(2);
+  return (v >= 0 ? "+" : "") + v.toFixed(2) + "\u03c3";
+}
+
+function syncSlidersUI() {
+  for (let i = 0; i < 23; i++) {
+    const el = document.getElementById(`sl-${i}`);
+    const vl = document.getElementById(`val-${i}`);
+    if (el) el.value = S.params[i];
+    if (vl) vl.textContent = formatVal(i, S.params[i]);
+  }
+}
+
+function updateSliderDots() {
+  const pts = getCohortPatients();
+  META.param_specs.forEach((sp, idx) => {
+    const box = document.getElementById(`dots-${idx}`);
+    if (!box) return;
+    box.innerHTML = pts.map(p => {
+      const val = paramValForPatient(p, idx);
+      const pct = Math.max(2, Math.min(98, ((val - sp.min) / (sp.max - sp.min)) * 100));
+      const isCur = p.pid === S.pid;
+      return `<div class="sl-dot ${isCur ? "cur" : ""}" style="left:${pct.toFixed(1)}%" title="${p.label}: ${formatVal(idx, val)}" data-pid="${p.pid}"></div>`;
+    }).join("");
+    box.querySelectorAll(".sl-dot").forEach(d => {
+      d.onclick = () => selectPatient(d.dataset.pid);
+    });
+  });
+}
+
+function drawHeatmap() {
+  const cv = document.getElementById("heatmapCv");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  const pts = getCohortPatients();
+  ctx.fillStyle = "#0b0e14";
+  ctx.fillRect(0, 0, W, H);
+
+  const pL = 74, pT = 18, pR = 10, pB = 8;
+  const cw = (W - pL - pR) / 23;
+  const ch = (H - pT - pB) / pts.length;
+
+  ctx.font = "10.5px ui-monospace, monospace";
+  const grpEnds = [[0, 6, "Frame(6)"], [6, 12, "Ext(6)"], [12, 18, "Cage(6)"], [18, 21, "Mat(3)"], [21, 23, "Pose(2)"]];
+  ctx.fillStyle = "#8b98ad";
+  for (const [a, b, lbl] of grpEnds) {
+    ctx.fillText(lbl, pL + 0.5 * (a + b) * cw - 20, 12);
+  }
+
+  for (let r = 0; r < pts.length; r++) {
+    const p = pts[r];
+    const y0 = pT + r * ch;
+    const isSel = p.pid === S.pid;
+    ctx.fillStyle = isSel ? "#38bdf8" : "#94a3b8";
+    ctx.font = isSel ? "bold 10.5px ui-monospace, monospace" : "10.5px ui-monospace, monospace";
+    ctx.fillText(p.label, 6, y0 + ch * 0.72);
+
+    for (let c = 0; c < 23; c++) {
+      const sp = META.param_specs[c];
+      let z = 0;
+      if (c < 6) z = (p.frame6[c] - sp.mean) / Math.max((sp.max - sp.min) * 0.25, 1e-6);
+      else if (c < 21) z = p.beta_fit[c - 6];
+      else z = (p.theta_insp[c - 21] - sp.mean) / Math.max((sp.max - sp.min) * 0.35, 1e-6);
+
+      const t = Math.max(-1, Math.min(1, z / 2.2));
+      const col = t >= 0
+        ? `rgb(${Math.round(32 + 210 * t)}, ${Math.round(40 + 45 * (1 - t))}, ${Math.round(55 * (1 - t))})`
+        : `rgb(${Math.round(45 * (1 + t))}, ${Math.round(90 + 70 * (-t))}, ${Math.round(70 + 185 * (-t))})`;
+      ctx.fillStyle = col;
+      ctx.fillRect(pL + c * cw + 1, y0 + 1, cw - 2, ch - 2);
+    }
+    if (isSel) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(pL + 0.5, y0 + 0.5, 23 * cw - 1, ch - 1);
+    }
+  }
+}
+
+document.getElementById("heatmapCv").addEventListener("click", e => {
+  const cv = e.target;
+  const rect = cv.getBoundingClientRect();
+  const yNorm = (e.clientY - rect.top) / rect.height * cv.height;
+  const pts = getCohortPatients();
+  const pT = 18, pB = 8;
+  const ch = (cv.height - pT - pB) / pts.length;
+  const r = Math.floor((yNorm - pT) / ch);
+  if (r >= 0 && r < pts.length) selectPatient(pts[r].pid);
+});
+
+// ================= REAL-TIME PHYSICAL CT CODE DECODER IN FLOAT32 =================
+function updateCanonicalVector() {
+  const D = META.total_numbers_template;
+  if (!W_CUR) W_CUR = new Float32Array(D);
+  W_CUR.set(BASIS.subarray(0, D)); // w_mean
+  for (let m = 0; m < 17; m++) {
+    const coef = S.params[6 + m];
+    if (Math.abs(coef) < 1e-5) continue;
+    const row = BASIS.subarray((1 + m) * D, (2 + m) * D);
+    for (let j = 0; j < D; j++) W_CUR[j] += coef * row[j];
+  }
+}
+
+function fastAlpha(sd, sig) {
+  const t = Math.max(0.0, Math.min(1.0, 0.5 - sd / (3.1 * sig)));
+  return t * t * (3.0 - 2.0 * t);
+}
+
+// Fast trilinear sample of a canonical sub-block at canonical coordinate (zt, yt, xt)
+function sampleBlock3D(blkOff, sh, dom, zt, yt, xt, clampEdge = true) {
+  const [n0, n1, n2] = sh;
+  let u0 = (zt - dom[0][0]) / (dom[0][1] - dom[0][0]) * (n0 - 1);
+  let u1 = (yt - dom[1][0]) / (dom[1][1] - dom[1][0]) * (n1 - 1);
+  let u2 = (xt - dom[2][0]) / (dom[2][1] - dom[2][0]) * (n2 - 1);
+  if (!clampEdge && (u0 < 0 || u0 > n0 - 1 || u1 < 0 || u1 > n1 - 1 || u2 < 0 || u2 > n2 - 1)) {
+    return null;
+  }
+  u0 = Math.max(0, Math.min(n0 - 1.0001, u0));
+  u1 = Math.max(0, Math.min(n1 - 1.0001, u1));
+  u2 = Math.max(0, Math.min(n2 - 1.0001, u2));
+  const i0 = u0 | 0, i1 = u1 | 0, i2 = u2 | 0;
+  const f0 = u0 - i0, f1 = u1 - i1, f2 = u2 - i2;
+  const g0 = 1 - f0, g1 = 1 - f1, g2 = 1 - f2;
+  const s1 = n1 * n2;
+  const b0 = blkOff + i0 * s1 + i1 * n2 + i2;
+  const b1 = b0 + s1;
+  return (
+    g0 * (g1 * (g2 * W_CUR[b0] + f2 * W_CUR[b0 + 1]) + f1 * (g2 * W_CUR[b0 + n2] + f2 * W_CUR[b0 + n2 + 1])) +
+    f0 * (g1 * (g2 * W_CUR[b1] + f2 * W_CUR[b1 + 1]) + f1 * (g2 * W_CUR[b1 + n2] + f2 * W_CUR[b1 + n2 + 1]))
+  );
+}
+
+// Compute each lobe's current canonical bbox & centroid delta relative to baseline pat lobes (for crisp vessel warping!)
+function computeLobeBoxStats(wVec) {
+  const lbBlk = META.blocks.lobes_sdf;
+  const [nL, n0, n1, n2] = lbBlk.shape; // 5, 12, 12, 10
+  const out = [];
+  for (let l = 0; l < 5; l++) {
+    const dom = l < 2 ? META.doms.lung_L : META.doms.lung_R;
+    const off = lbBlk.offset + l * n0 * n1 * n2;
+    let sz = 0, sy = 0, sx = 0, wsum = 0;
+    for (let k0 = 0; k0 < n0; k0++) {
+      const zt = dom[0][0] + (k0 / (n0 - 1)) * (dom[0][1] - dom[0][0]);
+      for (let k1 = 0; k1 < n1; k1++) {
+        const yt = dom[1][0] + (k1 / (n1 - 1)) * (dom[1][1] - dom[1][0]);
+        for (let k2 = 0; k2 < n2; k2++) {
+          const sd = wVec[off + (k0 * n1 + k1) * n2 + k2];
+          if (sd < 0) {
+            const wt = -sd + 0.005;
+            const xt = dom[2][0] + (k2 / (n2 - 1)) * (dom[2][1] - dom[2][0]);
+            sz += zt * wt; sy += yt * wt; sx += xt * wt; wsum += wt;
+          }
+        }
+      }
+    }
+    const c = wsum > 0 ? [sz / wsum, sy / wsum, sx / wsum] : [0, 0, 0];
+    // Effective z/y/x extent via second moment
+    let vz = 0, vy = 0, vx = 0;
+    for (let k0 = 0; k0 < n0; k0++) {
+      const zt = dom[0][0] + (k0 / (n0 - 1)) * (dom[0][1] - dom[0][0]);
+      for (let k1 = 0; k1 < n1; k1++) {
+        const yt = dom[1][0] + (k1 / (n1 - 1)) * (dom[1][1] - dom[1][0]);
+        for (let k2 = 0; k2 < n2; k2++) {
+          const sd = wVec[off + (k0 * n1 + k1) * n2 + k2];
+          if (sd < 0) {
+            const wt = -sd + 0.005;
+            const xt = dom[2][0] + (k2 / (n2 - 1)) * (dom[2][1] - dom[2][0]);
+            vz += (zt - c[0]) ** 2 * wt; vy += (yt - c[1]) ** 2 * wt; vx += (xt - c[2]) ** 2 * wt;
+          }
+        }
+      }
+    }
+    out.push({
+      c,
+      s: wsum > 0 ? [Math.sqrt(vz / wsum + 0.005), Math.sqrt(vy / wsum + 0.005), Math.sqrt(vx / wsum + 0.005)] : [0.2, 0.2, 0.2]
+    });
+  }
+  return out;
+}
+
+let PAT_BASE_LOBE_STATS = new Map();
+function getPatBaselineLobeStats(pat) {
+  if (PAT_BASE_LOBE_STATS.has(pat.pid)) return PAT_BASE_LOBE_STATS.get(pat.pid);
+  const D = META.total_numbers_template;
+  const wP = new Float32Array(D);
+  wP.set(BASIS.subarray(0, D));
+  for (let m = 0; m < 15; m++) {
+    const coef = pat.beta_fit[m];
+    const row = BASIS.subarray((1 + m) * D, (2 + m) * D);
+    for (let j = 0; j < D; j++) wP[j] += coef * row[j];
+  }
+  const st = computeLobeBoxStats(wP);
+  PAT_BASE_LOBE_STATS.set(pat.pid, st);
+  return st;
+}
+
+// Precompute slice intersection primitives (ribs, vertebrae, long bones, scapulae, airways)
+function buildSlicePrimitives(plane, fixedCoordNorm, c0_cur, L, L_bar, c0_ref, L_ref) {
+  const tubes = []; // { p0:[u,v,n], p1:[u,v,n], a, b, isAirway }
+  const ells = [];  // { c:[u,v,n], ax:[au,av,an], oriented, cos2p, sin2p }
+  const ribDots = []; // { u, v }
+
+  const mapPt = (zt, yt, xt) => {
+    if (plane === "cor") return [xt * L[2], -zt * L[0], yt * L[1]]; // u=x_mm, v=-z_mm, n=y_mm
+    if (plane === "ax")  return [xt * L[2], yt * L[1], zt * L[0]];  // u=x_mm, v=y_mm, n=z_mm
+    return [yt * L[1], -zt * L[0], xt * L[2]];                      // sag: u=y_mm, v=-z_mm, n=x_mm
+  };
+  const nAx = plane === "cor" ? 1 : plane === "ax" ? 0 : 2;
+  const nSliceMM = (c0_ref[nAx] + fixedCoordNorm * L_ref[nAx]) - c0_cur[nAx];
+
+  const addTubeBlock = (blkName, nItems, nPts, rScale, isAirway = false) => {
+    const off = META.blocks[blkName].offset;
+    const stride = blkName === "airways" ? 4 : 5;
+    for (let it = 0; it < nItems; it++) {
+      const b0 = off + it * nPts * stride;
+      for (let k = 0; k < nPts - 1; k++) {
+        const iA = b0 + k * stride, iB = b0 + (k + 1) * stride;
+        const pA = mapPt(W_CUR[iA], W_CUR[iA + 1], W_CUR[iA + 2]);
+        const pB = mapPt(W_CUR[iB], W_CUR[iB + 1], W_CUR[iB + 2]);
+        const rA = Math.max(1.2, (blkName === "airways" ? W_CUR[iA + 3] : 0.5 * (W_CUR[iA + 3] + W_CUR[iA + 4])) * rScale);
+        const rB = Math.max(1.2, (blkName === "airways" ? W_CUR[iB + 3] : 0.5 * (W_CUR[iB + 3] + W_CUR[iB + 4])) * rScale);
+        const rm = Math.max(rA, rB) + 2.5;
+        const dA = pA[2] - nSliceMM, dB = pB[2] - nSliceMM;
+        if ((dA > rm && dB > rm) || (dA < -rm && dB < -rm)) continue;
+        tubes.push({ pA, pB, rA, rB, rm, isAirway });
+        if (!isAirway && blkName === "ribs" && ((dA <= 0 && dB >= 0) || (dA >= 0 && dB <= 0))) {
+          const t = Math.abs(dB - dA) > 1e-5 ? -dA / (dB - dA) : 0.5;
+          ribDots.push([pA[0] + t * (pB[0] - pA[0]), pA[1] + t * (pB[1] - pA[1])]);
+        }
+      }
+    }
+  };
+
+  addTubeBlock("ribs", 24, 20, L_bar, false);
+  addTubeBlock("long_bones", 5, 10, L_bar, false);
+  // Airways: trachea (0..11) + carina->L (11..17) + carina->R (11, 18..23)
+  const awOff = META.blocks.airways.offset;
+  const pushAwSeg = (k0, k1) => {
+    const iA = awOff + k0 * 4, iB = awOff + k1 * 4;
+    const pA = mapPt(W_CUR[iA], W_CUR[iA + 1], W_CUR[iA + 2]);
+    const pB = mapPt(W_CUR[iB], W_CUR[iB + 1], W_CUR[iB + 2]);
+    const rA = Math.max(2.5, W_CUR[iA + 3] * L_bar), rB = Math.max(2.5, W_CUR[iB + 3] * L_bar);
+    const rm = Math.max(rA, rB) + 2.2;
+    const dA = pA[2] - nSliceMM, dB = pB[2] - nSliceMM;
+    if (!((dA > rm && dB > rm) || (dA < -rm && dB < -rm))) tubes.push({ pA, pB, rA, rB, rm, isAirway: true });
+  };
+  for (let k = 0; k < 11; k++) pushAwSeg(k, k + 1);
+  for (let k = 11; k < 17; k++) pushAwSeg(k, k + 1);
+  pushAwSeg(11, 18);
+  for (let k = 18; k < 23; k++) pushAwSeg(k, k + 1);
+
+  // Vertebrae (15 x 4 x 6) & Scapulae (2 x 8 x 8)
+  const vOff = META.blocks.vert.offset;
+  for (let v = 0; v < 15 * 4; v++) {
+    const p = vOff + v * 6;
+    const c = mapPt(W_CUR[p], W_CUR[p + 1], W_CUR[p + 2]);
+    const az = Math.max(2.0, W_CUR[p + 3] * L_bar), ay = Math.max(2.0, W_CUR[p + 4] * L_bar), ax = Math.max(2.0, W_CUR[p + 5] * L_bar);
+    const axM = plane === "cor" ? [ax, az, ay] : plane === "ax" ? [ax, ay, az] : [ay, az, ax];
+    if (Math.abs(c[2] - nSliceMM) <= axM[2] + 2.5) ells.push({ c, ax: axM });
+  }
+  const sOff = META.blocks.scapulae.offset;
+  for (let s = 0; s < 2 * 8; s++) {
+    const p = sOff + s * 8;
+    const c = mapPt(W_CUR[p], W_CUR[p + 1], W_CUR[p + 2]);
+    const az = Math.max(2.0, W_CUR[p + 3] * L_bar), a1 = Math.max(2.0, W_CUR[p + 4] * L_bar), a2 = Math.max(2.0, W_CUR[p + 5] * L_bar);
+    const rMax = Math.max(az, a1, a2) + 2.5;
+    if (Math.abs(c[2] - nSliceMM) <= rMax) {
+      const axM = plane === "cor" ? [0.5 * (a1 + a2), az, 0.5 * (a1 + a2)] : plane === "ax" ? [a1, a2, az] : [0.5 * (a1 + a2), az, 0.5 * (a1 + a2)];
+      ells.push({ c, ax: axM });
+    }
+  }
+  return { tubes, ells, nSliceMM, ribDots };
+}
+
+function decodeCanonicalSlice(plane, fixedNorm, W, H, vesWarped, pat) {
+  const c0_cur = [S.params[0], S.params[1], S.params[2]];
+  const L_cur = [S.params[3], S.params[4], S.params[5]];
+  const L_bar = Math.cbrt(Math.max(1000, L_cur[0] * L_cur[1] * L_cur[2]));
+  const c0_ref = pat.frame6.slice(0, 3);
+  const L_ref = pat.frame6.slice(3, 6);
+  const fov = pat.fov_dom || [[-10, 10], [-10, 10], [-10, 10]];
+  const th1 = S.params[21];
+  const jExpInv = Math.exp(-th1);
+
+  const domT = META.doms.torso, domL = META.doms.lung_L, domR = META.doms.lung_R, domC = META.doms.cart;
+  const matOff = META.blocks.mat.offset;
+  const huCort = W_CUR[matOff], huTrab = W_CUR[matOff + 1], huCart = W_CUR[matOff + 2],
+        huLean = W_CUR[matOff + 3], huFat = W_CUR[matOff + 4], huBlood = W_CUR[matOff + 5],
+        huLungMed = W_CUR[matOff + 7], huAir = W_CUR[matOff + 8], huDerm = W_CUR[matOff + 9];
+
+  const skBlk = META.blocks.skin_sdf, dfBlk = META.blocks.d_fat, fvBlk = META.blocks.f_visc,
+        ogBlk = META.blocks.organ_hu, giBlk = META.blocks.gi_gas, ctBlk = META.blocks.cartilages,
+        lgBlk = META.blocks.lungs_sdf, lbBlk = META.blocks.lobes_sdf, ldBlk = META.blocks.lung_density;
+
+  const lgStride = 20 * 20 * 16;
+  const lbStride = 12 * 12 * 10;
+  const ldStride = 14 * 16 * 12;
+
+  const { tubes, ells, nSliceMM, ribDots } = buildSlicePrimitives(plane, fixedNorm, c0_cur, L_cur, L_bar, c0_ref, L_ref);
+
+  // Pre-filter vessel segments close to slice normal (nSliceMM)
+  const segsNear = [];
+  if (S.showVes && vesWarped) {
+    for (let i = 0; i < vesWarped.length; i += 9) {
+      let u0, v0, n0, u1, v1, n1;
+      const z0 = vesWarped[i], y0 = vesWarped[i + 1], x0 = vesWarped[i + 2], r0 = vesWarped[i + 3] * L_bar;
+      const z1 = vesWarped[i + 4], y1 = vesWarped[i + 5], x1 = vesWarped[i + 6], r1 = vesWarped[i + 7] * L_bar;
+      if (plane === "cor") { u0 = x0 * L_cur[2]; v0 = -z0 * L_cur[0]; n0 = y0 * L_cur[1]; u1 = x1 * L_cur[2]; v1 = -z1 * L_cur[0]; n1 = y1 * L_cur[1]; }
+      else if (plane === "ax") { u0 = x0 * L_cur[2]; v0 = y0 * L_cur[1]; n0 = z0 * L_cur[0]; u1 = x1 * L_cur[2]; v1 = y1 * L_cur[1]; n1 = z1 * L_cur[0]; }
+      else { u0 = y0 * L_cur[1]; v0 = -z0 * L_cur[0]; n0 = x0 * L_cur[2]; u1 = y1 * L_cur[1]; v1 = -z1 * L_cur[0]; n1 = x1 * L_cur[2]; }
+      const rMax = Math.max(r0, r1) + 2.1;
+      const d0 = n0 - nSliceMM, d1 = n1 - nSliceMM;
+      if ((d0 > rMax && d1 > rMax) || (d0 < -rMax && d1 < -rMax)) continue;
+      segsNear.push(u0, v0, d0, r0, u1, v1, d1, r1, rMax);
+    }
+  }
+
+  const huOut = new Float32Array(W * H);
+  const inFovMask = new Uint8Array(W * H);
+  const lobeOut = new Uint8Array(W * H);
+  const fasciaOut = new Uint8Array(W * H);
+
+  for (let row = 0; row < H; row++) {
+    for (let col = 0; col < W; col++) {
+      // Viewport physical pixel in patient reference canonical coords (matches Real Patient CT pixels!)
+      let z_ref, y_ref, x_ref;
+      if (plane === "cor") {
+        x_ref = domT[2][0] + (col / (W - 1)) * (domT[2][1] - domT[2][0]);
+        z_ref = domT[0][1] - (row / (H - 1)) * (domT[0][1] - domT[0][0]);
+        y_ref = fixedNorm;
+      } else if (plane === "ax") {
+        x_ref = domT[2][0] + (col / (W - 1)) * (domT[2][1] - domT[2][0]);
+        y_ref = domT[1][0] + (row / (H - 1)) * (domT[1][1] - domT[1][0]);
+        z_ref = fixedNorm;
+      } else {
+        y_ref = domT[1][0] + (col / (W - 1)) * (domT[1][1] - domT[1][0]);
+        z_ref = domT[0][1] - (row / (H - 1)) * (domT[0][1] - domT[0][0]);
+        x_ref = fixedNorm;
+      }
+      const idxPix = row * W + col;
+      const inScanBox = (
+        z_ref >= fov[0][0] + 0.02 && z_ref <= fov[0][1] - 0.02 &&
+        y_ref >= fov[1][0] + 0.02 && y_ref <= fov[1][1] - 0.02 &&
+        x_ref >= fov[2][0] + 0.02 && x_ref <= fov[2][1] - 0.02
+      );
+      if (inScanBox) inFovMask[idxPix] = 1;
+
+      // Map physical scanner mm position into live slider Frame F6 = (c0_cur, L_cur)!
+      const z_mm = c0_ref[0] + z_ref * L_ref[0];
+      const y_mm = c0_ref[1] + y_ref * L_ref[1];
+      const x_mm = c0_ref[2] + x_ref * L_ref[2];
+      const zt = (z_mm - c0_cur[0]) / L_cur[0];
+      const yt = (y_mm - c0_cur[1]) / L_cur[1];
+      const xt = (x_mm - c0_cur[2]) / L_cur[2];
+      const uMM = plane === "sag" ? yt * L_cur[1] : xt * L_cur[2];
+      const vMM = plane === "ax" ? yt * L_cur[1] : -zt * L_cur[0];
+
+      const sdSkin = sampleBlock3D(skBlk.offset, [24, 32, 32], domT, zt, yt, xt, true) * L_bar;
+      if (sdSkin > 5.0) {
+        huOut[idxPix] = -1000.0;
+        continue;
+      }
+
+      const dFat = Math.max(2.0, Math.min(70.0, sampleBlock3D(dfBlk.offset, [14, 18, 18], domT, zt, yt, xt, true) * L_bar));
+      const fVisc = Math.max(0.0, Math.min(1.0, sampleBlock3D(fvBlk.offset, [10, 12, 12], domT, zt, yt, xt, true)));
+      const orgOff = sampleBlock3D(ogBlk.offset, [12, 14, 14], domT, zt, yt, xt, true);
+      const giGas = Math.max(0.0, Math.min(1.0, sampleBlock3D(giBlk.offset, [10, 12, 12], domT, zt, yt, xt, true)));
+
+      const aBody = fastAlpha(sdSkin, 1.15);
+      const sdFascia = sdSkin + dFat;
+      if (sdFascia < 0.0) fasciaOut[idxPix] = 1;
+      const aCore = fastAlpha(sdFascia, 1.60);
+      const wDerm = fastAlpha(-2.4 - sdSkin, 0.85);
+      let huSoft = aCore * (fVisc * huFat + (1.0 - fVisc) * (huLean + orgOff)) + (1.0 - aCore) * (wDerm * huDerm + (1.0 - wDerm) * huFat);
+      huSoft = (1.0 - giGas * aCore) * huSoft + (giGas * aCore) * (-950.0);
+
+      // Lungs & 5 Lobes SDFs
+      const vSdL = sampleBlock3D(lgBlk.offset, [20, 20, 16], domL, zt, yt, xt, false);
+      const vSdR = sampleBlock3D(lgBlk.offset + lgStride, [20, 20, 16], domR, zt, yt, xt, false);
+      const sdL = vSdL === null ? 0.30 * L_bar : vSdL * L_bar;
+      const sdR = vSdR === null ? 0.30 * L_bar : vSdR * L_bar;
+      const sdLung = Math.min(sdL, sdR);
+      const aLung = fastAlpha(sdLung, 1.15);
+
+      let huTissue = huSoft;
+      if (aLung < 0.995) {
+        // Cartilage
+        const vCart = sampleBlock3D(ctBlk.offset, [10, 8, 10], domC, zt, yt, xt, false);
+        const sdCart = vCart === null ? 0.25 * L_bar : vCart * L_bar;
+
+        // Analytic bone (ribs, vertebrae, long bones, scapulae) & airway cross-sections
+        let sdBone = 30.0;
+        let sdAw = 20.0;
+        for (let t = 0; t < tubes.length; t++) {
+          const tb = tubes[t];
+          const minU = Math.min(tb.pA[0], tb.pB[0]) - tb.rm, maxU = Math.max(tb.pA[0], tb.pB[0]) + tb.rm;
+          if (uMM < minU || uMM > maxU) continue;
+          const minV = Math.min(tb.pA[1], tb.pB[1]) - tb.rm, maxV = Math.max(tb.pA[1], tb.pB[1]) + tb.rm;
+          if (vMM < minV || vMM > maxV) continue;
+          const dx = tb.pB[0] - tb.pA[0], dy = tb.pB[1] - tb.pA[1], dz = tb.pB[2] - tb.pA[2];
+          const len2 = dx * dx + dy * dy + dz * dz;
+          const s = len2 > 1e-6 ? Math.max(0.0, Math.min(1.0, ((uMM - tb.pA[0]) * dx + (vMM - tb.pA[1]) * dy + (nSliceMM - tb.pA[2]) * dz) / len2)) : 0.0;
+          const du = uMM - (tb.pA[0] + s * dx), dv = vMM - (tb.pA[1] + s * dy), dn = nSliceMM - (tb.pA[2] + s * dz);
+          const dist = Math.sqrt(du * du + dv * dv + dn * dn);
+          const r = tb.rA + s * (tb.rB - tb.rA);
+          const sd = dist - r;
+          if (tb.isAirway) { if (sd < sdAw) sdAw = sd; }
+          else { if (sd < sdBone) sdBone = sd; }
+        }
+        for (let e = 0; e < ells.length; e++) {
+          const el = ells[e];
+          const du = uMM - el.c[0], dv = vMM - el.c[1], dn = nSliceMM - el.c[2];
+          if (Math.abs(du) > el.ax[0] + 2.5 || Math.abs(dv) > el.ax[1] + 2.5) continue;
+          const q = (du / el.ax[0]) ** 2 + (dv / el.ax[1]) ** 2 + (dn / el.ax[2]) ** 2;
+          const rho = Math.sqrt(q);
+          const rEq = Math.cbrt(el.ax[0] * el.ax[1] * el.ax[2]);
+          const sdE = (rho - 1.0) * rEq;
+          if (sdE < sdBone) sdBone = sdE;
+        }
+        const aBone = fastAlpha(sdBone, 0.85);
+        const wTrab = fastAlpha(sdBone + 1.15, 0.65);
+        const huBone = (1.0 - wTrab) * huCort + wTrab * huTrab;
+        const aCart = Math.min(1.0, fastAlpha(sdCart, 1.0) * (1.0 - aBone));
+        huTissue = huSoft * (1.0 - aCart) + huCart * aCart;
+        huTissue = huTissue * (1.0 - aBone) + huBone * aBone;
+        const aAw = fastAlpha(sdAw, 0.90);
+        huTissue = huTissue * (1.0 - aAw) + huAir * aAw;
+      }
+
+      let huLung = huLungMed;
+      if (aLung > 0.005) {
+        const isLeft = sdL <= sdR;
+        const domSide = isLeft ? domL : domR;
+        const ldOffSide = ldBlk.offset + (isLeft ? 0 : ldStride);
+        const parOff = sampleBlock3D(ldOffSide, [14, 16, 12], domSide, zt, yt, xt, true);
+        // Mass-conserving parenchymal darkening with theta_1 = ln(V/V0)
+        const basePar = Math.max(-995.0, Math.min(-420.0, (1000.0 + (huLungMed + parOff)) * jExpInv - 1000.0));
+        let huPar = Math.min(basePar + 35.0, Math.max(-995.0, (1000.0 + huLungMed + parOff) * jExpInv - 1000.0));
+
+        // Evaluate 5 Lobes & Physical Visceral Pleural Fissure Sheet
+        let dFiss = 25.0;
+        if (isLeft) {
+          const s0 = (sampleBlock3D(lbBlk.offset, [12, 12, 10], domL, zt, yt, xt, false) ?? 0.30) * L_bar;
+          const s1 = (sampleBlock3D(lbBlk.offset + lbStride, [12, 12, 10], domL, zt, yt, xt, false) ?? 0.30) * L_bar;
+          if (sdL < 0.0) lobeOut[idxPix] = s0 <= s1 ? 1 : 2;
+          if (sdL < -1.5) dFiss = 0.5 * Math.abs(s0 - s1);
+        } else {
+          const s2 = (sampleBlock3D(lbBlk.offset + 2 * lbStride, [12, 12, 10], domR, zt, yt, xt, false) ?? 0.30) * L_bar;
+          const s3 = (sampleBlock3D(lbBlk.offset + 3 * lbStride, [12, 12, 10], domR, zt, yt, xt, false) ?? 0.30) * L_bar;
+          const s4 = (sampleBlock3D(lbBlk.offset + 4 * lbStride, [12, 12, 10], domR, zt, yt, xt, false) ?? 0.30) * L_bar;
+          if (sdR < 0.0) lobeOut[idxPix] = (s2 <= s3 && s2 <= s4) ? 3 : (s3 <= s4 ? 4 : 5);
+          if (sdR < -1.5) {
+            const arr3 = [s2, s3, s4].sort((a, b) => a - b);
+            dFiss = 0.5 * (arr3[1] - arr3[0]);
+          }
+        }
+        const wInF = Math.max(0.0, Math.min(1.0, (-sdLung - 1.5) / 2.5));
+        const aFiss = Math.min(0.32, wInF * 0.167 * Math.exp(-0.5 * (dFiss / 1.05) ** 2));
+        huLung = (1.0 - aFiss) * huPar + aFiss * huLean;
+
+        // Warped 3D Lobar Vessel Cross-Sections (attenuated across d_fiss < 0.8mm so fissures stay avascular!)
+        if (segsNear.length > 0 && dFiss > 0.65) {
+          let maxV = 0.0;
+          const fissAtt = Math.min(1.0, (dFiss - 0.55) / 0.75);
+          for (let s = 0; s < segsNear.length; s += 9) {
+            const u0 = segsNear[s], v0 = segsNear[s + 1], n0 = segsNear[s + 2], r0 = segsNear[s + 3];
+            const u1 = segsNear[s + 4], v1 = segsNear[s + 5], n1 = segsNear[s + 6], r1 = segsNear[s + 7], rMax = segsNear[s + 8];
+            if (uMM < Math.min(u0, u1) - rMax || uMM > Math.max(u0, u1) + rMax) continue;
+            if (vMM < Math.min(v0, v1) - rMax || vMM > Math.max(v0, v1) + rMax) continue;
+            const du = u1 - u0, dv = v1 - v0, dn = n1 - n0;
+            const l2 = du * du + dv * dv + dn * dn;
+            const t = l2 > 1e-6 ? Math.max(0.0, Math.min(1.0, ((uMM - u0) * du + (vMM - v0) * dv - n0 * dn) / l2)) : 0.0;
+            const pu = uMM - (u0 + t * du), pv = vMM - (v0 + t * dv), pn = -(n0 + t * dn);
+            const dist = Math.sqrt(pu * pu + pv * pv + pn * pn);
+            const r = r0 + t * (r1 - r0);
+            if (dist < r + 1.8) {
+              const occ = fastAlpha(dist - r, 0.72) * Math.max(0.16, Math.min(1.0, (r / 1.35) ** 1.3)) * fissAtt;
+              if (occ > maxV) maxV = occ;
+            }
+          }
+          if (maxV > 0.01) huLung = huLung * (1.0 - maxV) + huBlood * maxV;
+        }
+      }
+
+      const huIn = huTissue * (1.0 - aLung) + huLung * aLung;
+      huOut[idxPix] = -1000.0 + aBody * (huIn + 1000.0);
+    }
+  }
+  return { huOut, inFovMask, lobeOut, fasciaOut, ribDots, W, H, L: L_cur };
+}
+
+function warpPatientVessels(pat) {
+  if (!CUR_PAT_DATA || !CUR_PAT_DATA.vesSegs.length) return null;
+  const raw = CUR_PAT_DATA.vesSegs;
+  const stPat = getPatBaselineLobeStats(pat);
+  const stCur = computeLobeBoxStats(W_CUR);
+  const out = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i += 9) {
+    const lid = Math.max(1, Math.min(5, Math.round(raw[i + 8]))) - 1;
+    const pC = stPat[lid].c, pS = stPat[lid].s;
+    const cC = stCur[lid].c, cS = stCur[lid].s;
+    const sz = cS[0] / pS[0], sy = cS[1] / pS[1], sx = cS[2] / pS[2];
+    out[i]     = cC[0] + (raw[i]     - pC[0]) * sz;
+    out[i + 1] = cC[1] + (raw[i + 1] - pC[1]) * sy;
+    out[i + 2] = cC[2] + (raw[i + 2] - pC[2]) * sx;
+    out[i + 3] = raw[i + 3];
+    out[i + 4] = cC[0] + (raw[i + 4] - pC[0]) * sz;
+    out[i + 5] = cC[1] + (raw[i + 5] - pC[1]) * sy;
+    out[i + 6] = cC[2] + (raw[i + 6] - pC[2]) * sx;
+    out[i + 7] = raw[i + 7];
+    out[i + 8] = raw[i + 8];
+  }
+  return out;
+}
+
+function huToGray(hu) {
+  const [lo, hi] = WINS[S.win];
+  return Math.max(0, Math.min(255, Math.round(((hu - lo) / (hi - lo)) * 255)));
+}
+
+function drawContoursOnCtx(ctx, labels, W, H, x0, y0, dw, dh, colorFn, lw = 1.3) {
+  const paths = new Map();
+  const add = (col, ax, ay, bx, by) => {
+    let a = paths.get(col);
+    if (!a) { a = []; paths.set(col, a); }
+    a.push(x0 + (ax / W) * dw, y0 + (ay / H) * dh, x0 + (bx / W) * dw, y0 + (by / H) * dh);
+  };
+  for (let y = 0; y < H; y++) {
+    const r = y * W;
+    for (let x = 0; x < W; x++) {
+      const v = labels[r + x];
+      if (!v) continue;
+      const col = colorFn(v);
+      if (!col) continue;
+      if (x === 0 || labels[r + x - 1] !== v) add(col, x, y, x, y + 1);
+      if (x === W - 1 || labels[r + x + 1] !== v) add(col, x + 1, y, x + 1, y + 1);
+      if (y === 0 || labels[r - W + x] !== v) add(col, x, y, x + 1, y);
+      if (y === H - 1 || labels[r + W + x] !== v) add(col, x, y + 1, x + 1, y + 1);
+    }
+  }
+  ctx.save();
+  ctx.lineWidth = lw;
+  for (const [col, segs] of paths.entries()) {
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    for (let k = 0; k < segs.length; k += 4) {
+      ctx.moveTo(segs[k], segs[k + 1]);
+      ctx.lineTo(segs[k + 2], segs[k + 3]);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function renderRealToCanvas(cv, realPlanes) {
+  const ctx = cv.getContext("2d");
+  const W_cv = cv.width, H_cv = cv.height;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W_cv, H_cv);
+
+  const drawOne = (slObj, sIdx, yDst, hDst) => {
+    const [nSl, H, W] = slObj.shape;
+    const off = Math.min(nSl - 1, sIdx) * H * W;
+    const tmp = document.createElement("canvas");
+    tmp.width = W; tmp.height = H;
+    const tctx = tmp.getContext("2d");
+    const img = tctx.createImageData(W, H);
+    for (let i = 0; i < H * W; i++) {
+      const hu = -1024.0 + (slObj.data[off + i] / 255.0) * 1624.0;
+      const g = huToGray(hu);
+      const o = i * 4;
+      img.data[o] = g; img.data[o + 1] = g; img.data[o + 2] = g; img.data[o + 3] = 255;
+    }
+    tctx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(tmp, 0, yDst, W_cv, hDst);
+  };
+
+  const slIdxFor = obj => (obj.shape[0] <= 1 ? 0 : Math.min(obj.shape[0] - 1, 2));
+  if (S.plane === "both") {
+    const hHalf = Math.floor((H_cv - 4) / 2);
+    drawOne(realPlanes.cor, slIdxFor(realPlanes.cor), 0, hHalf);
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(0, hHalf, W_cv, 4);
+    drawOne(realPlanes.ax, slIdxFor(realPlanes.ax), hHalf + 4, H_cv - hHalf - 4);
+  } else if (S.plane === "cor") {
+    drawOne(realPlanes.cor, slIdxFor(realPlanes.cor), 0, H_cv);
+  } else if (S.plane === "ax") {
+    drawOne(realPlanes.ax, slIdxFor(realPlanes.ax), 0, H_cv);
+  } else {
+    drawOne(realPlanes.sag, slIdxFor(realPlanes.sag), 0, H_cv);
+  }
+}
+
+function renderDecodedToCanvas(cv, decCor, decAx, decSag, realHuForDiff = null, realPlanes = null) {
+  const ctx = cv.getContext("2d");
+  const W_cv = cv.width, H_cv = cv.height;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W_cv, H_cv);
+
+  const drawOne = (dec, slRealObj, sIdx, yDst, hDst) => {
+    const { huOut, inFovMask, lobeOut, fasciaOut, ribDots, W, H, L } = dec;
+    const tmp = document.createElement("canvas");
+    tmp.width = W; tmp.height = H;
+    const tctx = tmp.getContext("2d");
+    const img = tctx.createImageData(W, H);
+    let sse = 0, sst = 0, cnt = 0;
+
+    let rOff = 0, rSum = 0;
+    const hasR = slRealObj != null;
+    const rArr = hasR ? slRealObj.data : null;
+    if (hasR) {
+      rOff = Math.min(slRealObj.shape[0] - 1, sIdx) * H * W;
+      for (let i = 0; i < H * W; i++) {
+        if (!inFovMask[i]) continue;
+        const rh = -1024.0 + (rArr[rOff + i] / 255.0) * 1624.0;
+        if (rh > -950 || huOut[i] > -950) { rSum += rh; cnt++; }
+      }
+    }
+    const rMean = cnt ? rSum / cnt : 0;
+
+    for (let i = 0; i < H * W; i++) {
+      const o = i * 4;
+      const huC = huOut[i];
+      const inF = inFovMask[i];
+      if (S.cmode === "diff" && hasR) {
+        const rh = -1024.0 + (rArr[rOff + i] / 255.0) * 1624.0;
+        const dif = inF ? (rh - huC) : 0.0;
+        if (inF && (rh > -950 || huC > -950)) { sse += dif * dif; sst += (rh - rMean) ** 2; }
+        const t = Math.max(-1, Math.min(1, dif / 300.0));
+        if (!inF) { img.data[o] = 16; img.data[o + 1] = 20; img.data[o + 2] = 28; }
+        else if (t >= 0) { img.data[o] = 245; img.data[o + 1] = Math.round(245 * (1 - t)); img.data[o + 2] = Math.round(245 * (1 - t)); }
+        else { const k = -t; img.data[o] = Math.round(245 * (1 - k)); img.data[o + 1] = Math.round(245 * (1 - k)); img.data[o + 2] = 245; }
+        img.data[o + 3] = 255;
+      } else {
+        if (hasR && inF) {
+          const rh = -1024.0 + (rArr[rOff + i] / 255.0) * 1624.0;
+          if (rh > -950 || huC > -950) { sse += (rh - huC) ** 2; sst += (rh - rMean) ** 2; }
+        }
+        const g = huToGray(huC);
+        // Slightly dim canonical outpainting outside the cropped scanner FOV so real vs predicted extent is clear
+        const shade = inF ? g : Math.round(g * 0.65);
+        img.data[o] = shade; img.data[o + 1] = shade; img.data[o + 2] = inF ? shade : Math.round(g * 0.72); img.data[o + 3] = 255;
+      }
+    }
+    tctx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(tmp, 0, yDst, W_cv, hDst);
+
+    if (S.showLobes) {
+      drawContoursOnCtx(ctx, lobeOut, W, H, 0, yDst, W_cv, hDst, v => LOBE_COLS[v], 1.25);
+    }
+    if (S.showFascia) {
+      drawContoursOnCtx(ctx, fasciaOut, W, H, 0, yDst, W_cv, hDst, () => "rgba(245, 158, 11, 0.8)", 1.0);
+    }
+    if (S.showRibs && ribDots.length) {
+      const domT = META.doms.torso;
+      const uMin = (dec === decSag ? domT[1][0] * L[1] : domT[2][0] * L[2]);
+      const uSpan = (dec === decSag ? (domT[1][1] - domT[1][0]) * L[1] : (domT[2][1] - domT[2][0]) * L[2]);
+      const vMin = (dec === decAx ? domT[1][0] * L[1] : -domT[0][1] * L[0]);
+      const vSpan = (dec === decAx ? (domT[1][1] - domT[1][0]) * L[1] : (domT[0][1] - domT[0][0]) * L[0]);
+      ctx.fillStyle = "#f43f5e";
+      for (const [u, v] of ribDots) {
+        const px = ((u - uMin) / uSpan) * W_cv;
+        const py = yDst + ((v - vMin) / vSpan) * hDst;
+        if (px >= 0 && px <= W_cv && py >= yDst && py <= yDst + hDst) {
+          ctx.beginPath(); ctx.arc(px, py, 2.8, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    return { sse, sst };
+  };
+
+  const slIdxFor = obj => (!obj || obj.shape[0] <= 1 ? 0 : Math.min(obj.shape[0] - 1, 2));
+  let totSse = 0, totSst = 0;
+  if (S.plane === "both") {
+    const hHalf = Math.floor((H_cv - 4) / 2);
+    const r1 = drawOne(decCor, realPlanes ? realPlanes.cor : null, slIdxFor(realPlanes ? realPlanes.cor : null), 0, hHalf);
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(0, hHalf, W_cv, 4);
+    const r2 = drawOne(decAx, realPlanes ? realPlanes.ax : null, slIdxFor(realPlanes ? realPlanes.ax : null), hHalf + 4, H_cv - hHalf - 4);
+    totSse = r1.sse + r2.sse; totSst = r1.sst + r2.sst;
+  } else if (S.plane === "cor") {
+    const r1 = drawOne(decCor, realPlanes ? realPlanes.cor : null, slIdxFor(realPlanes ? realPlanes.cor : null), 0, H_cv);
+    totSse = r1.sse; totSst = r1.sst;
+  } else if (S.plane === "ax") {
+    const r1 = drawOne(decAx, realPlanes ? realPlanes.ax : null, slIdxFor(realPlanes ? realPlanes.ax : null), 0, H_cv);
+    totSse = r1.sse; totSst = r1.sst;
+  } else {
+    const r1 = drawOne(decSag, realPlanes ? realPlanes.sag : null, slIdxFor(realPlanes ? realPlanes.sag : null), 0, H_cv);
+    totSse = r1.sse; totSst = r1.sst;
+  }
+  const r2 = totSst > 1 ? 1.0 - totSse / totSst : 0;
+  document.getElementById("code-perf").textContent = `2D R² ${r2.toFixed(3)}`;
+}
+
+function renderDecodedOnly() {
+  if (!META || !BASIS || !CUR_PAT_DATA) return;
+  const t0 = performance.now();
+  const pat = getActivePatient();
+  updateCanonicalVector();
+  const vesWarped = warpPatientVessels(pat);
+
+  const sc = META.slice_coords;
+  const W = sc.nx, NY = sc.ny, NZ = sc.nz;
+  const domT = META.doms.torso;
+  const ytNorm = domT[1][0] + (S.iy / (NY - 1)) * (domT[1][1] - domT[1][0]);
+  const ztNorm = domT[0][1] - (S.iz / (NZ - 1)) * (domT[0][1] - domT[0][0]);
+  const xtNorm = domT[2][0] + (S.ix / (W - 1)) * (domT[2][1] - domT[2][0]);
+  const decCor = (S.plane === "both" || S.plane === "cor") ? decodeCanonicalSlice("cor", ytNorm, W, NZ, vesWarped, pat) : null;
+  const decAx  = (S.plane === "both" || S.plane === "ax")  ? decodeCanonicalSlice("ax",  ztNorm, W, NY, vesWarped, pat) : null;
+  const decSag = (S.plane === "sag") ? decodeCanonicalSlice("sag", xtNorm, NY, NZ, vesWarped, pat) : null;
+
+  const realPlanes = getRealPlanesForCycle(pat);
+
+  const cvR = document.getElementById("cv-real");
+  const cvC = document.getElementById("cv-code");
+  const wR = document.getElementById("wrap-real");
+  const cont = document.getElementById("views-container");
+  const targetH = S.plane === "both" ? 516 : 256;
+  cvR.height = targetH; cvC.height = targetH;
+
+  if (S.cmode === "swipe") {
+    cont.className = "views-pair single";
+    wR.style.display = "none";
+    const tmpR = document.createElement("canvas"); tmpR.width = cvC.width; tmpR.height = cvC.height;
+    const tmpC = document.createElement("canvas"); tmpC.width = cvC.width; tmpC.height = cvC.height;
+    renderRealToCanvas(tmpR, realPlanes);
+    renderDecodedToCanvas(tmpC, decCor, decAx, decSag, null, realPlanes);
+    const ctx = cvC.getContext("2d");
+    const sx = Math.round(S.swipeFrac * cvC.width);
+    ctx.drawImage(tmpR, 0, 0);
+    ctx.save(); ctx.beginPath(); ctx.rect(sx, 0, cvC.width - sx, cvC.height); ctx.clip();
+    ctx.drawImage(tmpC, 0, 0); ctx.restore();
+    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, cvC.height); ctx.stroke();
+    document.getElementById("code-sub").textContent = `(Swipe ${Math.round(S.swipeFrac * 100)}%: Real | Code)`;
+  } else {
+    cont.className = "views-pair";
+    wR.style.display = "flex";
+    renderRealToCanvas(cvR, realPlanes);
+    renderDecodedToCanvas(cvC, decCor, decAx, decSag, null, realPlanes);
+    document.getElementById("code-sub").textContent = S.cmode === "diff" ? "(Real - Code ±300 HU)" : "(LIVE 23-number CT Code)";
+  }
+
+  const dt = performance.now() - t0;
+  document.getElementById("fps-lbl").textContent = `decode: ${dt.toFixed(1)} ms (${Math.min(120, Math.round(1000 / Math.max(dt, 1)))} FPS cap)`;
+}
+
+function renderAll() {
+  const pat = getActivePatient();
+  if (!pat) return;
+  document.getElementById("vp-title").textContent = `${pat.label} — Real CT vs Live Decoded 23-Number CT Code`;
+  updatePhaseReadouts(pat);
+  updateSliceBarUI();
+  document.getElementById("eq-metrics").textContent = `Patient LOPO InBody R²=${pat.lopo_scores.r2_in_body.toFixed(3)} • LungDice=${pat.lopo_scores.lung_dice.toFixed(3)} • 23 nums`;
+  drawHeatmap();
+  renderDecodedOnly();
+}
+
+// Swipe interaction on cv-code when in swipe mode
+document.getElementById("cv-code").addEventListener("pointermove", e => {
+  if (S.cmode !== "swipe" || e.buttons !== 1) return;
+  const r = e.target.getBoundingClientRect();
+  S.swipeFrac = Math.max(0.03, Math.min(0.97, (e.clientX - r.left) / r.width));
+  renderDecodedOnly();
+});
+document.getElementById("cv-code").addEventListener("pointerdown", e => {
+  if (S.cmode !== "swipe") return;
+  const r = e.target.getBoundingClientRect();
+  S.swipeFrac = Math.max(0.03, Math.min(0.97, (e.clientX - r.left) / r.width));
+  renderDecodedOnly();
+});
+
+// Wire controls
+document.querySelectorAll("#cohort-seg button").forEach(b => b.onclick = () => {
+  S.cohort = b.dataset.c;
+  document.querySelectorAll("#cohort-seg button").forEach(x => x.classList.toggle("active", x === b));
+  const first = getCohortPatients()[0];
+  if (first) selectPatient(first.pid);
+});
+document.querySelectorAll("#plane-seg button").forEach(b => b.onclick = () => {
+  S.plane = b.dataset.p;
+  document.querySelectorAll("#plane-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderAll();
+});
+document.querySelectorAll("#cmode-seg button").forEach(b => b.onclick = () => {
+  S.cmode = b.dataset.m;
+  document.querySelectorAll("#cmode-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderDecodedOnly();
+});
+document.querySelectorAll("#win-seg button").forEach(b => b.onclick = () => {
+  S.win = b.dataset.w;
+  document.querySelectorAll("#win-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderDecodedOnly();
+});
+
+function setSliceAxis(axis, val) {
+  const sc = (META && META.slice_coords) || {};
+  const NX = sc.nx || 144, NY = sc.ny || 128, NZ = sc.nz || 128;
+  if (axis === "cor") S.iy = Math.max(0, Math.min(NY - 1, val));
+  else if (axis === "ax") S.iz = Math.max(0, Math.min(NZ - 1, val));
+  else S.ix = Math.max(0, Math.min(NX - 1, val));
+  updateSliceBarUI();
+  renderDecodedOnly();
+}
+document.getElementById("rng-cor").oninput = e => setSliceAxis("cor", parseInt(e.target.value));
+document.getElementById("rng-ax").oninput  = e => setSliceAxis("ax",  parseInt(e.target.value));
+document.getElementById("rng-sag").oninput = e => setSliceAxis("sag", parseInt(e.target.value));
+document.getElementById("cor-prev").onclick = () => setSliceAxis("cor", S.iy - 1);
+document.getElementById("cor-next").onclick = () => setSliceAxis("cor", S.iy + 1);
+document.getElementById("ax-prev").onclick  = () => setSliceAxis("ax",  S.iz - 1);
+document.getElementById("ax-next").onclick  = () => setSliceAxis("ax",  S.iz + 1);
+document.getElementById("sag-prev").onclick = () => setSliceAxis("sag", S.ix - 1);
+document.getElementById("sag-next").onclick = () => setSliceAxis("sag", S.ix + 1);
+
+["cv-real", "cv-code"].forEach(cid => {
+  document.getElementById(cid).addEventListener("wheel", e => {
+    if (!META || !CUR_PAT_DATA) return;
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 1 : -1;
+    if (S.plane === "both") {
+      const rect = e.target.getBoundingClientRect();
+      const topHalf = (e.clientY - rect.top) < 0.5 * rect.height;
+      setSliceAxis(topHalf ? "cor" : "ax", (topHalf ? S.iy : S.iz) + delta);
+    } else if (S.plane === "cor") {
+      setSliceAxis("cor", S.iy + delta);
+    } else if (S.plane === "ax") {
+      setSliceAxis("ax", S.iz + delta);
+    } else {
+      setSliceAxis("sag", S.ix + delta);
+    }
+  }, { passive: false });
+});
+
+window.addEventListener("keydown", e => {
+  if (!META || !CUR_PAT_DATA) return;
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "INPUT" && document.activeElement.type === "range" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    const step = e.key === "ArrowUp" ? -1 : 1;
+    const ax = S.plane === "cor" ? "cor" : (S.plane === "sag" ? "sag" : "ax");
+    setSliceAxis(ax, (ax === "cor" ? S.iy : ax === "sag" ? S.ix : S.iz) + step);
+  }
+});
+
+document.getElementById("btn-fit").onclick = () => loadPatientPreset("fit");
+document.getElementById("btn-lopo").onclick = () => loadPatientPreset("lopo");
+document.getElementById("btn-skin0").onclick = () => loadPatientPreset("skin0");
+document.getElementById("btn-mean").onclick = () => loadPatientPreset("mean");
+document.getElementById("ph-prev").onclick = () => setBreathingCycleIdx(S.cycleIdx - 1, true);
+document.getElementById("ph-next").onclick = () => setBreathingCycleIdx(S.cycleIdx + 1, true);
+document.getElementById("btn-phase").onclick = () => setBreathingCycleIdx(S.cycleIdx === 5 ? 0 : 5, true);
+
+document.getElementById("chk-lobes").onchange = e => { S.showLobes = e.target.checked; renderDecodedOnly(); };
+document.getElementById("chk-fascia").onchange = e => { S.showFascia = e.target.checked; renderDecodedOnly(); };
+document.getElementById("chk-ribs").onchange = e => { S.showRibs = e.target.checked; renderDecodedOnly(); };
+document.getElementById("chk-ves").onchange = e => { S.showVes = e.target.checked; renderDecodedOnly(); };
+
+document.getElementById("btn-breath").onclick = () => {
+  const btn = document.getElementById("btn-breath");
+  S.breathing = !S.breathing;
+  btn.classList.toggle("on", S.breathing);
+  btn.textContent = S.breathing ? "■ Stop Breathing" : "▶ Breathe 4D (θ1,θ2)";
+  if (S.breathing) {
+    S.breathTimer = setInterval(() => {
+      setBreathingCycleIdx(S.cycleIdx + 1, true);
+    }, 220);
+  } else if (S.breathTimer) {
+    clearInterval(S.breathTimer); S.breathTimer = null;
+  }
+};
+
+async function init() {
+  try {
+    const rMeta = await fetch("/api/code_explorer/meta");
+    if (!rMeta.ok) {
+      document.getElementById("vp-title").textContent = "Building 20-patient CT Code bundle — auto-loading in a few seconds…";
+      setTimeout(init, 2500);
+      return;
+    }
+    const [m, b] = await Promise.all([
+      rMeta.json(),
+      fetch("/api/code_explorer/basis").then(r => r.arrayBuffer()),
+    ]);
+    META = m;
+    const sc = META.slice_coords || {};
+    if (sc.default_iz != null) S.iz = sc.default_iz;
+    if (sc.default_iy != null) S.iy = sc.default_iy;
+    if (sc.default_ix != null) S.ix = sc.default_ix;
+    BASIS = new Float32Array(b);
+    buildSlidersUI();
+    await selectPatient("4dct_01");
+  } catch (err) {
+    document.getElementById("vp-title").textContent = "Waiting for CT Code server — retrying…";
+    setTimeout(init, 2500);
+  }
+}
+init();
+</script>
+</body>
+</html>

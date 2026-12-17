@@ -138,13 +138,23 @@
       margin-top: 12px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px;
     }
     @media (max-width: 900px) { .bottom { grid-template-columns: 1fr; } }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; }
     .kpi {
       background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
     }
-    .kpi .k { font-size: 11px; color: var(--muted); }
-    .kpi .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
-    .kpi .s { font-size: 11px; color: var(--muted); }
+    .kpi .k { font-size: 10.5px; color: var(--muted); line-height: 1.25; }
+    .kpi .v { font-size: 15px; font-weight: 700; margin-top: 3px; }
+    .kpi .s { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+    .phys-box {
+      background: #10141d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      font-size: 11px; color: #cbd5e1; line-height: 1.45;
+    }
+    .phys-box b { color: var(--cyan); }
+    .phys-box .warn { color: var(--amber); font-weight: 600; }
+    .sub-chart-title {
+      display: flex; justify-content: space-between; align-items: center; font-size: 11.5px;
+      font-weight: 700; color: var(--text); margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px;
+    }
     .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); }
     .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: -1px; }
     .status-banner {
@@ -160,7 +170,10 @@
       <h1>CT-to-Code — Interactive 3D / 4D DIR-Lab Viewer</h1>
       <div class="sub">Wheel = scrub 3D slice • Ctrl/Shift+Wheel (or +/−) = locked 3-pane Zoom • Drag = Pan (dbl-click reset) • Play 4D (T00–T90) • Local only</div>
     </div>
-    <div id="load-status" class="mono sub">Loading cases...</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href="/code" style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;padding:6px 12px;border-radius:7px;text-decoration:none;font-weight:700;font-size:12px;border:1px solid #38bdf8;white-space:nowrap;">&#9889; Live 23-Slider CT Code Explorer &rarr;</a>
+      <div id="load-status" class="mono sub">Loading cases...</div>
+    </div>
   </header>
 
   <div id="case-strip" class="case-strip"></div>
@@ -217,7 +230,7 @@
     </div>
 
     <label class="ctrl-group" style="cursor:pointer;font-size:12px">
-      <input id="seg-toggle" type="checkbox" checked /> Real Lung/Lobes
+      <input id="seg-toggle" type="checkbox" checked /> 5-Lobe Contours
     </label>
 
     <label class="ctrl-group" style="cursor:pointer;font-size:12px">
@@ -235,11 +248,12 @@
   <!-- Bottom 4D Volume + Metrics -->
   <div class="bottom">
     <div class="card">
-      <div class="card-head">
-        <span class="card-title">Case Scorecard (Verified on Real Data)</span>
+      <div class="card-head" style="flex-wrap:wrap">
+        <span class="card-title">Evaluation &amp; Comparators <span class="sub" style="font-weight:500">(300-LM at T00 &amp; T50 only · 75-LM at T00–T50 · T60–T90 no landmarks · Fitted T00 vs Held-Out T50 R²)</span></span>
         <span id="prog-ratio" class="mono card-sub"></span>
       </div>
       <div id="kpi-grid" class="kpi-grid"></div>
+      <div id="phys-panel" class="phys-box"></div>
       <div id="live-code" class="code-box"></div>
     </div>
 
@@ -248,7 +262,7 @@
         <span class="card-title">10-Phase Tidal Volume Curve V(t)</span>
         <span id="vol-readout" class="mono card-sub">Click any phase to jump</span>
       </div>
-      <div id="vol-svg" style="width:100%;height:145px"></div>
+      <div id="vol-svg" style="width:100%;height:142px"></div>
       <div class="legend">
         <span><span class="dot" style="background:#333"></span>Skin contour</span>
         <span><span class="dot" style="background:#d97706"></span>Bones</span>
@@ -256,6 +270,11 @@
         <span><span class="dot" style="background:#ef4444"></span>T00 ghost</span>
         <span><span class="dot" style="background:#16a34a"></span>Vessel tree</span>
       </div>
+      <div class="sub-chart-title">
+        <span>Per-Phase Landmark Error &amp; Comparators (mm)</span>
+        <span class="card-sub">75-LM (T00–T50) · 300-LM (T50)</span>
+      </div>
+      <div id="tre-phase-svg" style="width:100%;height:152px"></div>
     </div>
   </div>
 </div>
@@ -291,6 +310,19 @@ const WINDOWS = {
   bone: { lo: -200,  hi: 600 }
 };
 
+const ATLAS_1SCAN_LOCO = {
+  1:  { mean: 5.29, med: 5.53 }, 2: { mean: 3.63, med: 3.49 }, 3: { mean: 2.87, med: 2.70 },
+  4:  { mean: 3.29, med: 2.97 }, 5: { mean: 3.52, med: 3.06 }, 6: { mean: 4.36, med: 3.40 },
+  7:  { mean: 5.43, med: 4.57 }, 8: { mean: 9.17, med: 8.28 }, 9: { mean: 4.22, med: 4.16 },
+  10: { mean: 3.73, med: 3.22 },
+};
+const TPS_ICP_SURF = {
+  1:  { mean: 1.73, med: 1.63 }, 2: { mean: 1.76, med: 1.54 }, 3: { mean: 2.11, med: 1.96 },
+  4:  { mean: 2.42, med: 2.30 }, 5: { mean: 2.77, med: 2.31 }, 6: { mean: 3.29, med: 2.61 },
+  7:  { mean: 3.62, med: 2.98 }, 8: { mean: 3.45, med: 3.20 }, 9: { mean: 2.52, med: 2.23 },
+  10: { mean: 3.24, med: 2.76 },
+};
+
 async function refreshCases(autoPick=false) {
   const r = await fetch("/api/cases");
   const d = await r.json();
@@ -301,12 +333,21 @@ async function refreshCases(autoPick=false) {
   strip.innerHTML = d.cases.map(c => `
     <button class="case-btn ${STATE.caseNum === c.case ? 'active' : ''}" data-c="${c.case}" ${c.ready ? '' : 'disabled'}>
       <span>Case ${c.case}</span>
-      <span class="tag">${c.ready ? `${c.tre_ves.toFixed(2)}mm • R² ${c.r2.toFixed(2)}` : 'building…'}</span>
+      <span class="tag">${c.ready ? `${c.tre_ves.toFixed(2)}mm • T00/T50 ${c.r2.toFixed(2)}/${(c.r2_t50 ?? c.r2).toFixed(2)}` : 'building…'}</span>
     </button>
   `).join("");
   strip.querySelectorAll(".case-btn").forEach(b => {
     b.onclick = () => selectCase(parseInt(b.dataset.c));
   });
+  if (readyCount === 0) {
+    document.getElementById("main-area").innerHTML = `<div class="status-banner" style="text-align:left;max-width:780px;margin:16px auto">
+      <strong style="color:#f59e0b">No local 4DCT viewer bundles found (expected schema v${d.required_version || 2} in <code>results/viewer_4dct/</code>).</strong><br/>
+      Run from the repository root:<br/>
+      <code>python scripts/build_4dct_viewer_data.py</code><br/>
+      then start the server with <code>python scripts/serve_4dct_viewer.py 8765</code>.
+    </div>`;
+    return;
+  }
   if (autoPick && STATE.caseNum === null) {
     const first = d.cases.find(x => x.ready);
     if (first) selectCase(first.case);
@@ -322,6 +363,15 @@ async function refreshCases(autoPick=false) {
 async function selectCase(c) {
   STATE.caseNum = c;
   refreshCases(false);
+  const curInfo = STATE.casesList.find(x => x.case === c);
+  if (curInfo && curInfo.ready && curInfo.schema_ok === false) {
+    document.getElementById("main-area").innerHTML = `<div class="status-banner" style="text-align:left;max-width:780px;margin:16px auto">
+      <strong style="color:#f59e0b">Case ${c} viewer bundle is older (v${curInfo.bundle_version}) than viewer schema v${curInfo.required_version}.</strong><br/>
+      Rebuild bundles to include 5-lobe contours, fitted T00 vs held-out T50 R², and lung-only metrics:<br/>
+      <code>python scripts/build_4dct_viewer_data.py ${c}</code>
+    </div>`;
+    return;
+  }
   if (STATE.cache[c]) {
     STATE.meta = STATE.cache[c].meta;
     STATE.vols = STATE.cache[c].vols;
@@ -349,7 +399,6 @@ async function selectCase(c) {
     realseg: new Uint8Array(rsegB),
     segSources: segSources,
   };
-  const curInfo = STATE.casesList.find(x => x.case === c);
   STATE.cache[c] = { meta, vols, mtime: curInfo ? curInfo.mtime : 0 };
   STATE.meta = meta;
   STATE.vols = vols;
@@ -397,7 +446,7 @@ function buildLayout() {
           <div class="steps-bar" id="steps-bar">
             <button class="step-pill" data-s="1">1. Skin</button>
             <button class="step-pill" data-s="2">2. +Bones</button>
-            <button class="step-pill" data-s="3">3. +Lungs</button>
+            <button class="step-pill" data-s="3">3. +5 Lobes</button>
             <button class="step-pill" data-s="4">4. +Vessels</button>
             <button class="step-pill" data-s="5">5. +HU/4D</button>
           </div>
@@ -439,7 +488,7 @@ function buildLayout() {
           <div class="steps-bar" id="steps-bar">
             <button class="step-pill" data-s="1">1. Skin</button>
             <button class="step-pill" data-s="2">2. +Bones</button>
-            <button class="step-pill" data-s="3">3. +Lungs</button>
+            <button class="step-pill" data-s="3">3. +5 Lobes</button>
             <button class="step-pill" data-s="4">4. +Vessels</button>
             <button class="step-pill" data-s="5">5. +HU/4D</button>
           </div>
@@ -770,7 +819,7 @@ function drawGrayToCanvas(canvas, sliceObj, whichPanel="real") {
     ch * STATE.zoom
   );
 
-  // Crisp vector Lung / Lobe segmentation contours (stay sharp at 1x..8x zoom!)
+  // Crisp vector 5-Lobe segmentation contours (stay sharp at 1x..8x zoom!)
   if (STATE.showSeg) {
     if (whichPanel === "real" && STATE.vols.realseg) {
       const segSl = extractSlice(STATE.vols.realseg, STATE.phase, STATE.plane, STATE.slice);
@@ -780,7 +829,10 @@ function drawGrayToCanvas(canvas, sliceObj, whichPanel="real") {
       }, 1.45);
     } else if (whichPanel === "code") {
       const cSeg = extractSlice(STATE.vols.lung, STATE.phase, STATE.plane, STATE.slice);
-      drawLabelContours(ctx, cSeg.data, cSeg.W, cSeg.H, cw, ch, () => "rgb(56,189,248)", 1.45);
+      drawLabelContours(ctx, cSeg.data, cSeg.W, cSeg.H, cw, ch, v => {
+        const c = LOBE_COLORS[v] || [56, 189, 248];
+        return `rgb(${c[0]},${c[1]},${c[2]})`;
+      }, 1.45);
     }
   }
 
@@ -841,10 +893,15 @@ function drawResidualToCanvas(canvas, realSl, codeSl) {
   const img = tctx.createImageData(realSl.W, realSl.H);
   const rd = realSl.data, cd = codeSl.data;
   const skinSl = extractSlice(STATE.vols.skin, STATE.phase, STATE.plane, STATE.slice).data;
-  let sse = 0, cnt = 0;
+  const lungSl = extractSlice(STATE.vols.lung, STATE.phase, STATE.plane, STATE.slice).data;
+  let sseBody = 0, cntBody = 0, sseLung = 0, cntLung = 0, sseNon = 0, cntNon = 0;
   for (let i = 0; i < rd.length; i++) {
     const diff = uint8ToHU(rd[i]) - uint8ToHU(cd[i]);
-    if (skinSl[i]) { sse += diff * diff; cnt++; }
+    if (lungSl[i] > 0) { sseLung += diff * diff; cntLung++; }
+    if (skinSl[i] > 0) {
+      sseBody += diff * diff; cntBody++;
+      if (!lungSl[i]) { sseNon += diff * diff; cntNon++; }
+    }
     const t = Math.max(-1, Math.min(1, diff / 300.0));
     let r, g, b;
     if (t >= 0) { r = 245; g = Math.round(245 * (1 - t)); b = Math.round(245 * (1 - t)); }
@@ -864,7 +921,12 @@ function drawResidualToCanvas(canvas, realSl, codeSl) {
     ch * STATE.zoom
   );
   const rm = document.getElementById("resid-meta");
-  if (rm && cnt) rm.textContent = `Slice RMSE: ${Math.sqrt(sse / cnt).toFixed(0)} HU`;
+  if (rm && cntBody) {
+    const rL = cntLung ? `${Math.sqrt(sseLung / cntLung).toFixed(0)} HU` : "--";
+    const rN = cntNon ? `${Math.sqrt(sseNon / cntNon).toFixed(0)} HU` : "--";
+    const rB = `${Math.sqrt(sseBody / cntBody).toFixed(0)} HU`;
+    rm.textContent = `Slice RMSE — Lung-Only: ${rL} • Non-Lung Body: ${rN} • Whole Body: ${rB}`;
+  }
 }
 
 function drawSwipeCanvas(canvas, realSl, codeSl) {
@@ -930,7 +992,15 @@ function drawHowCodeWorks(canvas) {
   for (let i = 0; i < H * W; i++) {
     let r = 0, g = 0, b = 0, a = 0;
     if (step >= 5 && skinSl.data[i]) { r = 226; g = 232; b = 240; a = 155; }
-    if (step >= 3 && lungSl.data[i]) { r = 219; g = 234; b = 254; a = step >= 5 ? 210 : 120; }
+    const lLbl = lungSl.data[i];
+    if (step >= 3 && lLbl) {
+      const c = LOBE_COLORS[lLbl] || [56, 189, 248];
+      const mix = step >= 5 ? 0.36 : 0.25;
+      r = Math.round(248 * (1 - mix) + c[0] * mix);
+      g = Math.round(250 * (1 - mix) + c[1] * mix);
+      b = Math.round(252 * (1 - mix) + c[2] * mix);
+      a = step >= 5 ? 215 : 150;
+    }
     if (step >= 2 && boneSl.data[i]) { r = 217; g = 119; b = 6; a = 225; }
     const o = i * 4;
     img.data[o] = r; img.data[o+1] = g; img.data[o+2] = b; img.data[o+3] = a;
@@ -946,12 +1016,17 @@ function drawHowCodeWorks(canvas) {
   );
   ctx.imageSmoothingEnabled = true;
 
-  // Crisp zoom-invariant vector contours for T00 ghost lung, current lung, and closed skin
+  // Crisp zoom-invariant vector contours for T00 ghost lung outline, 5-lobe current boundaries/fissures, and closed skin
   if (step >= 3 && STATE.phase > 0) {
-    drawLabelContours(ctx, lung0Sl.data, W, H, cw, ch, () => "rgba(239, 68, 68, 0.8)", 1.45, [4, 3]);
+    const l0Bin = new Uint8Array(lung0Sl.data.length);
+    for (let i = 0; i < l0Bin.length; i++) if (lung0Sl.data[i]) l0Bin[i] = 1;
+    drawLabelContours(ctx, l0Bin, W, H, cw, ch, () => "rgba(239, 68, 68, 0.72)", 1.35, [4, 3]);
   }
   if (step >= 3) {
-    drawLabelContours(ctx, lungSl.data, W, H, cw, ch, () => "#1e40af", 1.75);
+    drawLabelContours(ctx, lungSl.data, W, H, cw, ch, v => {
+      const c = LOBE_COLORS[v] || [30, 64, 175];
+      return `rgb(${Math.round(c[0]*0.7)},${Math.round(c[1]*0.7)},${Math.round(c[2]*0.7)})`;
+    }, 1.75);
   }
   if (step >= 1) {
     drawLabelContours(ctx, skinSl.data, W, H, cw, ch, () => "#1e293b", 1.75);
@@ -1179,10 +1254,10 @@ function drawHowCodeWorks(canvas) {
 
   const stepNames = [
     "",
-    "Step 1: Closed Skin Contour (Fourier curve)",
-    "Step 2: + Thoracic Bones (ribs & spine)",
-    "Step 3: + Smooth Lung Surfaces (T00 ghost → current)",
-    "Step 4: + Rooted Pulmonary Vessel Tree (4D tubes)",
+    "Step 1: Closed Skin Contour (3D SDF + Deep Fascia)",
+    "Step 2: + Thoracic Bones (cortex + trabecular marrow)",
+    "Step 3: + 5-Lobe Surfaces & Pleural Fissures (T00 ghost → current)",
+    "Step 4: + Lobe-Isolated Pulmonary Vessel Trees (4D tubes)",
     "Step 5: + Vessel Brightness, HU Materials & 4D FEM"
   ];
   ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
@@ -1226,43 +1301,115 @@ function renderVolumeChart() {
   document.getElementById("vol-readout").textContent = `T${STATE.phase}0: ${V[STATE.phase].toFixed(3)} L (swing ${STATE.meta.volume_swing_mL} mL)`;
 }
 
+function renderTreComparatorChart() {
+  const el = document.getElementById("tre-phase-svg");
+  if (!el || !STATE.meta) return;
+  const sc = STATE.meta.scores;
+  const cNum = STATE.caseNum || 1;
+  const atl = ATLAS_1SCAN_LOCO[cNum] || { mean: 4.5, med: 3.45 };
+  const td = sc.tre_4d75 || {};
+  const phs = ["T00", "T10", "T20", "T30", "T40", "T50"];
+  const nArr = phs.map(p => (td[p] && td[p].none ? td[p].none.median : 0));
+  const cArr = phs.map(p => (td[p] && td[p].program_4d ? td[p].program_4d.median : 0));
+  const yMax = Math.max(4.0, Math.ceil(Math.max(...nArr, atl.med, sc.tre_300_none.median) * 1.12));
+
+  const W = 460, H = 152, pL = 40, pR = 12, pT = 14, pB = 26;
+  const sx = i => pL + (i / 9) * (W - pL - pR);
+  const sy = v => H - pB - (v / yMax) * (H - pT - pB);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%">`;
+  // Shaded T60-T90 region (no manual landmarks)
+  svg += `<rect x="${sx(5).toFixed(1)}" y="${pT}" width="${(sx(9) - sx(5)).toFixed(1)}" height="${H - pT - pB}" fill="rgba(148,163,184,0.08)"/>`;
+  svg += `<text x="${(0.5 * (sx(5) + sx(9))).toFixed(1)}" y="${pT + 20}" text-anchor="middle" font-size="9.5" fill="#939db0">T60–T90: No manual</text>`;
+  svg += `<text x="${(0.5 * (sx(5) + sx(9))).toFixed(1)}" y="${pT + 31}" text-anchor="middle" font-size="9.5" fill="#939db0">landmarks checked</text>`;
+
+  // Y grid + DIR pTV 0.95 mm published baseline
+  [0, yMax * 0.5, yMax].forEach(yv => {
+    svg += `<line x1="${pL}" y1="${sy(yv).toFixed(1)}" x2="${W - pR}" y2="${sy(yv).toFixed(1)}" stroke="#2b303c" stroke-dasharray="2 2"/>`;
+    svg += `<text x="${pL - 5}" y="${(sy(yv) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#939db0">${yv.toFixed(1)}</text>`;
+  });
+  svg += `<line x1="${pL}" y1="${sy(0.95).toFixed(1)}" x2="${sx(5).toFixed(1)}" y2="${sy(0.95).toFixed(1)}" stroke="#06b6d4" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  svg += `<text x="${pL + 4}" y="${(sy(0.95) - 3).toFixed(1)}" font-size="9" fill="#06b6d4">Pub. 3D DIR (pTV 0.95 mm)</text>`;
+
+  // Curves over T00..T50
+  const nPts = nArr.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+  const cPts = cArr.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+  svg += `<polyline points="${nPts}" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 2.5"/>`;
+  svg += `<polyline points="${cPts}" fill="none" stroke="#22c55e" stroke-width="2.2"/>`;
+  phs.forEach((p, i) => {
+    svg += `<circle cx="${sx(i).toFixed(1)}" cy="${sy(nArr[i]).toFixed(1)}" r="2.8" fill="#f59e0b"/>`;
+    svg += `<circle cx="${sx(i).toFixed(1)}" cy="${sy(cArr[i]).toFixed(1)}" r="3.2" fill="#22c55e"/>`;
+  });
+
+  // T50 300-LM comparators: 1-scan Mean Field vs 300-LM Vessel Matching
+  svg += `<circle cx="${sx(5).toFixed(1)}" cy="${sy(atl.med).toFixed(1)}" r="4.2" fill="#a855f7" stroke="#0f1115" stroke-width="1.2"/>`;
+  svg += `<text x="${(sx(5) + 6).toFixed(1)}" y="${(sy(atl.med) + 3).toFixed(1)}" font-size="9.5" fill="#c084fc">1-Scan Mean ${atl.med.toFixed(2)}mm</text>`;
+  const vMed = sc.tre_300_vessel_em_fem.median;
+  svg += `<circle cx="${sx(5).toFixed(1)}" cy="${sy(vMed).toFixed(1)}" r="4.2" fill="#38bdf8" stroke="#0f1115" stroke-width="1.2"/>`;
+  svg += `<text x="${(sx(5) + 6).toFixed(1)}" y="${(sy(vMed) + 3).toFixed(1)}" font-size="9.5" fill="#38bdf8">300-LM Reg ${vMed.toFixed(2)}mm</text>`;
+
+  // Active phase hairline + X labels
+  svg += `<line x1="${sx(STATE.phase).toFixed(1)}" y1="${pT}" x2="${sx(STATE.phase).toFixed(1)}" y2="${H - pB}" stroke="rgba(6,182,212,0.55)" stroke-width="1.3"/>`;
+  for (let i = 0; i < 10; i++) {
+    svg += `<text x="${sx(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${i === STATE.phase ? '#06b6d4' : '#939db0'}">T${i}0</text>`;
+  }
+  svg += `</svg>`;
+  el.innerHTML = svg;
+}
+
 function renderScorecard() {
   const sc = STATE.meta.scores, ps = STATE.meta.program_size;
-  document.getElementById("prog-ratio").textContent = `${ps.total_numbers.toLocaleString()} nums vs ${(ps.body_voxels/1e6).toFixed(2)}M vox (${ps.compression_x}×)`;
+  const cNum = STATE.caseNum || 1;
+  const atl = ATLAS_1SCAN_LOCO[cNum] || { mean: 4.5, med: 3.45 };
+  const icp = TPS_ICP_SURF[cNum] || { mean: 2.7, med: 2.30 };
+  const t50R2 = sc.recon_R2_T50_heldout !== undefined ? sc.recon_R2_T50_heldout : sc.recon_R2_T00;
+  const t50Rmse = sc.recon_RMSE_HU_T50_heldout !== undefined ? sc.recon_RMSE_HU_T50_heldout : sc.recon_RMSE_HU_T00;
+  const knots = ps.skin + ps.lungs_sh + (ps.fissures || 0) + (ps.fascia_adipose || 0) + (ps.airways_gas || 0);
+  const nVesBranches = Math.max(1, Math.round(ps.vessels / 17));
+  document.getElementById("prog-ratio").textContent = `${ps.materials_poly} HU/mat params + ${nVesBranches.toLocaleString()} vessel branches (${ps.vessels.toLocaleString()} coords) + ${knots.toLocaleString()} B-spline knots = ${ps.total_numbers.toLocaleString()} nums vs ${(ps.body_voxels / 1e6).toFixed(2)}M vox (${ps.compression_x}×)`;
+
   document.getElementById("kpi-grid").innerHTML = `
     <div class="kpi">
-      <div class="k">300-LM TRE (T00→T50)</div>
+      <div class="k">300-LM TRE · Uses Both Phases (Vessel Matching)</div>
       <div class="v mono" style="color:var(--green)">${sc.tre_300_vessel_em_fem.mean.toFixed(2)} mm</div>
-      <div class="s">med ${sc.tre_300_vessel_em_fem.median.toFixed(2)} • none ${sc.tre_300_none.mean.toFixed(2)}</div>
+      <div class="s">med ${sc.tre_300_vessel_em_fem.median.toFixed(2)} • No Reg ${sc.tre_300_none.mean.toFixed(2)} (med ${sc.tre_300_none.median.toFixed(2)})<br/>1-Scan Mean Field ${atl.mean.toFixed(2)} (med ${atl.med.toFixed(2)}) • Pub. pTV 0.95 mm</div>
     </div>
     <div class="kpi">
-      <div class="k">Surface-Only FEM</div>
+      <div class="k">Surface-Only (Uses Observed T50 Surface)</div>
       <div class="v mono">${sc.tre_300_surface_fem.mean.toFixed(2)} mm</div>
-      <div class="s">med ${sc.tre_300_surface_fem.median.toFixed(2)} mm</div>
+      <div class="s">Sliding FEM med ${sc.tre_300_surface_fem.median.toFixed(2)} mm<br/>Non-physical TPS-ICP ${icp.mean.toFixed(2)} (med ${icp.med.toFixed(2)} mm)</div>
     </div>
     <div class="kpi">
-      <div class="k">Code CT Recon R²</div>
-      <div class="v mono" style="color:var(--cyan)">${sc.recon_R2_T00.toFixed(3)}</div>
-      <div class="s">${sc.lung_R2_T00 !== undefined ? `Lung R² ${sc.lung_R2_T00.toFixed(2)} • ${sc.lung_RMSE_HU_T00} HU` : `RMSE ${sc.recon_RMSE_HU_T00} HU (T00)`}</div>
+      <div class="k">Whole-Body CT R² (Fitted T00 vs Held-Out T50)</div>
+      <div class="v mono" style="color:var(--cyan)">${sc.recon_R2_T00.toFixed(3)} <span style="font-size:12px;color:var(--muted)">|</span> ${t50R2.toFixed(3)}</div>
+      <div class="s">Fitted T00 RMSE ${sc.recon_RMSE_HU_T00} HU<br/>Held-Out T50 RMSE ${t50Rmse} HU</div>
     </div>
     <div class="kpi">
-      <div class="k">Skin / Lung Dice</div>
-      <div class="v mono">${sc.skin_dice.toFixed(3)}</div>
-      <div class="s">SH lungs ${sc.lung_sh_dice.toFixed(3)}</div>
+      <div class="k">Lung-Only CT Recon R² (Fitted T00)</div>
+      <div class="v mono" style="color:var(--cyan)">${sc.lung_R2_T00 !== undefined ? sc.lung_R2_T00.toFixed(3) : '--'}</div>
+      <div class="s">Intra-lung RMSE ${sc.lung_RMSE_HU_T00 ?? '--'} HU<br/>(Parenchyma + vessels, excl. air/chest wall)</div>
+    </div>
+    <div class="kpi">
+      <div class="k">5-Lobe &amp; Outer Surface Dice</div>
+      <div class="v mono">${sc.lobe5_dice_T00 !== undefined ? `${sc.lobe5_dice_T00.toFixed(3)} | ${sc.lobe5_dice_T50_heldout.toFixed(3)}` : sc.skin_dice.toFixed(3)}</div>
+      <div class="s">5-Lobe T00 (fit) | T50 (held-out)<br/>Skin ${sc.skin_dice.toFixed(3)} • Outer Lung ${sc.lung_sh_dice.toFixed(3)}</div>
     </div>
   `;
+
+  document.getElementById("phys-panel").innerHTML =
+    `<b>Physics in motion &amp; HU:</b> Q1 linear elasticity &nabla;&middot;&sigma; = 0 (Poisson &nu; = 0.30, homogeneous stiffness E — density-dependent E&propto;&rho;<sup>-2</sup> helped COPDgene 5.77&rarr;4.81 mm but gave no gain on tidal 4DCT 2.54 vs 2.27 mm); frictionless sliding contact u&middot;n = d<sub>SDF</sub> at pleura/fissures; local J = det(I + &nabla;u); mass conservation &rho;&middot;J = &rho;<sub>0</sub>. &nbsp;|&nbsp; <span class="warn">Not modeled:</span> active diaphragm driver, tumor/GTV stiffness, pleural friction coefficient, cardiac motion, &amp; single-scan amplitude prediction (factor varies 0.3&times;–1.6&times;).`;
 
   const scode = STATE.meta.sample_code;
   const s = STATE.buildStep;
   const cls = k => k === s ? "code-hi" : (k < s ? "" : "code-dim");
   document.getElementById("live-code").innerHTML =
-`<span class="${cls(1)}"># 1. Skin contour (${ps.skin.toLocaleString()} nums)
+`<span class="${cls(1)}"># 1. Skin contour (${ps.skin.toLocaleString()} B-spline knots)
 ${scode.skin}</span>
 <span class="${cls(2)}"># 2. Thoracic bones (CT > 220 HU -> ribs + spine)
-bones(mean_HU=${STATE.meta.materials.bone}, phase='T${STATE.phase}0')</span>
-<span class="${cls(3)}"># 3. Lung surfaces (${ps.lungs_sh.toLocaleString()} nums, 3D B-spline SDF knots)
+bones(cortex_HU=${STATE.meta.materials.bone}, phase='T${STATE.phase}0')</span>
+<span class="${cls(3)}"># 3. Lung surfaces & 5-lobe fissures (${(ps.lungs_sh + (ps.fissures || 0)).toLocaleString()} knots)
 ${scode.lungs}</span>
-<span class="${cls(4)}"># 4. Rooted pulmonary vessel tree (${ps.vessels.toLocaleString()} nums, 4D elastic warp)
+<span class="${cls(4)}"># 4. Rooted pulmonary vessel tree (${nVesBranches.toLocaleString()} branches, ${ps.vessels.toLocaleString()} coords, 4D elastic warp)
 ${scode.vessels}</span>
 <span class="${cls(5)}"># 5. Materials + 4D tidal scaling (frac=${STATE.meta.phase_fracs[STATE.phase].toFixed(2)})
 ${scode.materials}</span>`;
@@ -1289,13 +1436,21 @@ function renderAll() {
   const realSl = extractSlice(STATE.vols.real, STATE.phase, STATE.plane, STATE.slice);
   const codeSl = extractSlice(STATE.vols.code, STATE.phase, STATE.plane, STATE.slice);
 
+  const scMetrics = STATE.meta.scores;
+  const t50R2m = scMetrics.recon_R2_T50_heldout !== undefined ? scMetrics.recon_R2_T50_heldout : scMetrics.recon_R2_T00;
+  const t50Rmsem = scMetrics.recon_RMSE_HU_T50_heldout !== undefined ? scMetrics.recon_RMSE_HU_T50_heldout : scMetrics.recon_RMSE_HU_T00;
+  const codeBadge = STATE.phase === 0
+    ? `Fitted T00 R² ${scMetrics.recon_R2_T00.toFixed(3)} • ${scMetrics.recon_RMSE_HU_T00} HU`
+    : (STATE.phase === 5
+        ? `Held-Out T50 R² ${t50R2m.toFixed(3)} • ${t50Rmsem} HU`
+        : `T${STATE.phase}0 (Fit T00 R² ${scMetrics.recon_R2_T00.toFixed(2)} | Held-Out T50 ${t50R2m.toFixed(2)})`);
   const segSrc = (STATE.vols.segSources && STATE.vols.segSources[STATE.phase]) === "ts_lobes" ? "TS 5-Lobes" : "CT-Native Seg";
   if (STATE.mode === "3up") {
     drawGrayToCanvas(document.getElementById("cv-real"), realSl, "real");
     drawHowCodeWorks(document.getElementById("cv-how"));
     drawGrayToCanvas(document.getElementById("cv-code"), codeSl, "code");
     document.getElementById("real-meta").textContent = `T${STATE.phase}0 • ${segSrc}`;
-    document.getElementById("code-meta").textContent = `R² ${STATE.meta.scores.recon_R2_T00.toFixed(3)} • ${STATE.meta.scores.recon_RMSE_HU_T00} HU`;
+    document.getElementById("code-meta").textContent = codeBadge;
   } else if (STATE.mode === "swipe") {
     drawSwipeCanvas(document.getElementById("cv-swipe"), realSl, codeSl);
     drawHowCodeWorks(document.getElementById("cv-how"));
@@ -1305,10 +1460,11 @@ function renderAll() {
     drawGrayToCanvas(document.getElementById("cv-code"), codeSl, "code");
     drawResidualToCanvas(document.getElementById("cv-resid"), realSl, codeSl);
     document.getElementById("real-meta").textContent = `T${STATE.phase}0 • ${segSrc}`;
-    document.getElementById("code-meta").textContent = `R² ${STATE.meta.scores.recon_R2_T00.toFixed(3)}`;
+    document.getElementById("code-meta").textContent = codeBadge;
   }
 
   renderVolumeChart();
+  renderTreComparatorChart();
   renderScorecard();
 }
 

@@ -31,12 +31,13 @@ from motion_elastic import VoxelElasticMesh, solve_iterative_sliding_sdf, tre_st
 from vessel_match import extract_keypoints, assign_points_to_lobes
 from run_4dct_case import match_side_4d, PHASES_10, PHASES_6
 from parametric_ct_layers import (
-    SKIN_GRID, PER_LUNG_GRID,
+    SKIN_GRID, PER_LUNG_GRID, FISSURE_GRID,
     fit_single_lung_sdf, eval_single_lung_sdf,
     extract_airway_tree_extrapulm, fit_gi_gas_splines, render_gi_gas_fraction,
     extract_two_compartment_bone, fit_t00_fascia_and_visceral_fat,
     eval_visceral_fat_phase, diaphragm_z_centroid,
     fit_hierarchical_5lobe_poly, eval_hierarchical_5lobe_phase,
+    fit_fissure_sheets_t00, eval_fissures_and_5lobes_phase, fit_fissure_pleura_thickness_t00,
     render_parametric_ct,
 )
 
@@ -110,8 +111,8 @@ def eval_skin_sdf_mm(knots, target_shape):
     return ndi.zoom(knots, f, order=3).astype(np.float32)
 
 
-def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
-    """Fast multiscale Hessian vessel tree extractor (~8-12s/phase on CPU)."""
+def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15, lobes_dict=None):
+    """Fast multiscale Hessian vessel tree extractor (~8-12s/phase on CPU), optionally isolated per lobe."""
     lung = np.zeros(ct.shape, np.uint8)
     lung[L_mask] = 1
     lung[R_mask] = 2
@@ -125,6 +126,45 @@ def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
     zoom_f = sp_zyx / target_vox
     ct_iso = ndi.zoom(ct_c, zoom_f, order=1, mode="nearest").astype(np.float32)
     lg_iso = ndi.zoom(lg_c, zoom_f, order=0, mode="nearest").astype(np.uint8)
+
+    lobe_iso = None
+    fiss_band_iso = None
+    if lobes_dict is not None:
+        lobe_c = np.zeros(ct_c.shape, dtype=np.uint8)
+        for lid, lname in enumerate(LOBES_5, start=1):
+            m_l = lobes_dict[lname][crop]
+            if lid <= 2:
+                lobe_c[m_l & (lg_c == 1)] = lid
+            else:
+                lobe_c[m_l & (lg_c == 2)] = lid
+        # Assign any unlabeled lung margin voxels to nearest lobe of the same lung via EDT
+        miss_L = (lg_c == 1) & (~np.isin(lobe_c, (1, 2)))
+        if np.any(miss_L):
+            d1 = ndi.distance_transform_edt(~(lobe_c == 1), sampling=sp_zyx)
+            d2 = ndi.distance_transform_edt(~(lobe_c == 2), sampling=sp_zyx)
+            lobe_c[miss_L] = np.where(d1[miss_L] <= d2[miss_L], 1, 2)
+        miss_R = (lg_c == 2) & (~np.isin(lobe_c, (3, 4, 5)))
+        if np.any(miss_R):
+            d3 = ndi.distance_transform_edt(~(lobe_c == 3), sampling=sp_zyx)
+            d4 = ndi.distance_transform_edt(~(lobe_c == 4), sampling=sp_zyx)
+            d5 = ndi.distance_transform_edt(~(lobe_c == 5), sampling=sp_zyx)
+            best_r = np.argmin(np.stack([d3[miss_R], d4[miss_R], d5[miss_R]], axis=0), axis=0) + 3
+            lobe_c[miss_R] = best_r.astype(np.uint8)
+        lobe_iso = ndi.zoom(lobe_c, zoom_f, order=0, mode="nearest").astype(np.uint8)
+
+        # Inter-lobar fissure voxels where adjacent voxels in the same lung belong to different lobes
+        fiss_iso = np.zeros_like(lg_iso, dtype=bool)
+        for s0, s1 in [((slice(None, -1), slice(None), slice(None)), (slice(1, None), slice(None), slice(None))),
+                       ((slice(None), slice(None, -1), slice(None)), (slice(None), slice(1, None), slice(None))),
+                       ((slice(None), slice(None), slice(None, -1)), (slice(None), slice(None), slice(1, None)))]:
+            a, b = lobe_iso[s0], lobe_iso[s1]
+            same_L = ((a == 1) & (b == 2)) | ((a == 2) & (b == 1))
+            same_R = (a >= 3) & (b >= 3) & (a != b)
+            diff = same_L | same_R
+            fiss_iso[s0] |= diff
+            fiss_iso[s1] |= diff
+        fiss_band_iso = ndi.binary_dilation(fiss_iso, iterations=1) & (lg_iso > 0)
+
     inside = ndi.binary_dilation(lg_iso > 0, iterations=1)
     dist_out = ndi.distance_transform_edt(lg_iso > 0) * target_vox
 
@@ -154,32 +194,47 @@ def extract_vessels_fast(ct, L_mask, R_mask, sp_zyx, target_vox=1.15):
         V[sel] = np.where(better, v, V[sel])
         S[sel] = np.where(better, sg, S[sel])
 
+    if fiss_band_iso is not None:
+        # Prevent thin visceral pleural fissure sheets from registering as false vessel twigs
+        V[fiss_band_iso & (ct_iso <= -340.0)] = 0.0
+
     bg_med = float(np.median(ct_iso[(lg_iso > 0) & (ct_iso < -500.0)])) if np.any(lg_iso > 0) else -820.0
     m = apply_hysteresis_threshold(V, 4.2, 12.0) & (lg_iso > 0) & (ct_iso > bg_med + 110.0)
     near = ndi.binary_dilation(m, iterations=max(1, int(round(2.2 / target_vox)))) & (ct_iso > -410.0) & (lg_iso > 0)
+    if fiss_band_iso is not None:
+        near &= (~(fiss_band_iso & (ct_iso <= -340.0)))
     M_ves = near | (m & (S <= 2.1))
     lab, _ = ndi.label(M_ves, np.ones((3, 3, 3)))
     sz = np.bincount(lab.ravel())
     M_ves = np.isin(lab, np.nonzero(sz >= 12)[0][1:])
 
-    # Resolved vessels (ct_iso > -410 HU): true boundary EDT on `near` + 0.20 mm, capped at 4.0 mm so hilar rings
-    # wrap cleanly around bronchi without bridging across dark bronchial lumens.
-    # Sub-voxel vessels (ct_iso <= -410 HU): partial-volume-calibrated radius from local contrast above parenchyma.
     pv_frac = np.clip((ct_iso - bg_med) / max(55.0 - bg_med, 200.0), 0.07, 0.52)
     r_subvox = np.clip(np.sqrt(pv_frac * float(sp_zyx[0] * sp_zyx[1]) / np.pi) * 1.30, 0.42, 0.92)
     edt_near = np.minimum(ndi.distance_transform_edt(near, sampling=target_vox) + 0.20, 4.0)
     R_map = np.where(near, np.maximum(edt_near, 0.90), r_subvox).astype(np.float32)
 
-    trees = {}
-    for side_id, side_nm in ((1, "left"), (2, "right")):
-        ms = M_ves & (lg_iso == side_id)
-        br, _ = build_tree(ms, (target_vox,) * 3, spur_mm=2.5, step=2, gap_mm=7.5, min_len_mm=4.2, radius_map=R_map)
-        out_br = []
-        for idx_b, b in enumerate(br):
-            pts = b["pts"].copy()
-            pts[:, :3] += origin_mm[None, :]
-            out_br.append(dict(id=idx_b, parent=b["parent"], pts=pts))
-        trees[side_nm] = out_br
+    trees = {"left": [], "right": []}
+    if lobe_iso is not None:
+        for lid in range(1, 6):
+            side_nm = "left" if lid <= 2 else "right"
+            ms = M_ves & (lobe_iso == lid)
+            if ms.sum() < 12:
+                continue
+            br, _ = build_tree(ms, (target_vox,) * 3, spur_mm=2.5, step=2, gap_mm=7.5, min_len_mm=4.2, radius_map=R_map)
+            for idx_b, b in enumerate(br):
+                pts = b["pts"].copy()
+                pts[:, :3] += origin_mm[None, :]
+                trees[side_nm].append(dict(id=len(trees[side_nm]), parent=b["parent"], pts=pts, lobe=lid))
+    else:
+        for side_id, side_nm in ((1, "left"), (2, "right")):
+            ms = M_ves & (lg_iso == side_id)
+            br, _ = build_tree(ms, (target_vox,) * 3, spur_mm=2.5, step=2, gap_mm=7.5, min_len_mm=4.2, radius_map=R_map)
+            out_br = []
+            for idx_b, b in enumerate(br):
+                pts = b["pts"].copy()
+                pts[:, :3] += origin_mm[None, :]
+                out_br.append(dict(id=idx_b, parent=b["parent"], pts=pts, lobe=0))
+            trees[side_nm] = out_br
     return trees
 
 
@@ -457,17 +512,17 @@ def build_case(case, xy_view=256):
                         max(lg_prog_0.sum() + (Ls["T00"] | Rs["T00"]).sum(), 1))
     print(f"  Skin Dice {body_dice_0:.4f}, 3D-Spline Lung Dice {lung_dice_0:.4f} ({time.time()-t0:.1f}s)", flush=True)
 
-    # 3. Extract multiscale vessel trees on T00 and T50
-    trees_0 = extract_vessels_fast(cts["T00"], Ls["T00"], Rs["T00"], sp, target_vox=1.15)
-    trees_5 = extract_vessels_fast(cts["T50"], Ls["T50"], Rs["T50"], sp, target_vox=1.15)
+    # 3. Extract multiscale per-lobe vessel trees on T00 and T50 (using TS4D 5-lobe boundaries)
+    lobes_0 = load_ts4d_lobes(case, "T00", shape)
+    lobes_5 = load_ts4d_lobes(case, "T50", shape)
+    trees_0 = extract_vessels_fast(cts["T00"], Ls["T00"], Rs["T00"], sp, target_vox=1.15, lobes_dict=lobes_0)
+    trees_5 = extract_vessels_fast(cts["T50"], Ls["T50"], Rs["T50"], sp, target_vox=1.15, lobes_dict=lobes_5)
     n_br_0 = len(trees_0["left"]) + len(trees_0["right"])
     ves_nums = sum(4 * len(b["pts"]) + 1 for s in ("left", "right") for b in trees_0[s])
-    print(f"  Vessel trees T00={n_br_0} branches ({ves_nums:,} nums incl. lumen HU_b), T50={len(trees_5['left'])+len(trees_5['right'])} ({time.time()-t0:.1f}s)", flush=True)
+    print(f"  Lobe-isolated vessel trees T00={n_br_0} branches ({ves_nums:,} nums incl. lumen HU_b), T50={len(trees_5['left'])+len(trees_5['right'])} ({time.time()-t0:.1f}s)", flush=True)
 
     # 4. Voxel-FEM elastic sliding + EM-FEM vessel tree matching (T00 -> T50)
     #    Use per-lobe fissure-aware solving whenever TotalSegmentator 5-lobe masks exist in ts4d/seg!
-    lobes_0 = load_ts4d_lobes(case, "T00", shape)
-    lobes_5 = load_ts4d_lobes(case, "T50", shape)
     f_xy = 3 if shape[1] <= 256 else 4
     f_z = 2
     spc = np.array([sp[0] * f_z, sp[1] * f_xy, sp[2] * f_xy])
@@ -614,6 +669,16 @@ def build_case(case, xy_view=256):
     pkg5 = fit_hierarchical_5lobe_poly(ct0_v, lobes_list_0, L0_v, R0_v, alpha_ves_0 > 0.08, sp_view, fissure_sigma_mm=3.5)
     dens_0_ext = eval_hierarchical_5lobe_phase(pkg5, sd_L_v["T00"], sd_R_v["T00"], lobe_vol_ratios=[1.0]*5, dz_shift_vox=0.0, band_mm=8.0)
 
+    # 3 Parametric Fissure Level-Sets (L Oblique, R Oblique, R Horizontal) & Pleural Sheet Thickness (T00)
+    fiss_pkg = fit_fissure_sheets_t00(lobes_list_0, L0_v, R0_v, sp_view, grid=FISSURE_GRID)
+    uz_g = max(shape[0] // 2, 24)
+    zg_u = np.linspace(0.0, (shape[0] - 1) * float(sp_view[0]), uz_g)
+    yg_u = np.linspace(0.0, (xy_view - 1) * float(sp_view[1]), 56)
+    xg_u = np.linspace(0.0, (xy_view - 1) * float(sp_view[2]), 56)
+    ZZu, YYu, XXu = np.meshgrid(zg_u, yg_u, xg_u, indexing="ij")
+    u50_view_pts = np.stack([ZZu.ravel(), YYu.ravel(), XXu.ravel()], axis=1)
+    u50_view_grid = eval_u(u50_view_pts, u50_nodes).reshape(uz_g, 56, 56, 3).transpose(3, 0, 1, 2).astype(np.float32)
+
     # T00 2-compartment skeleton, extrapulmonary airways, GI gas, and T00 muscular-fascia + visceral adipose splines
     hull0, cort0, trab0 = extract_two_compartment_bone(ct0_v, sd_skin_v["T00"], sd_lung_v["T00"], sp_view,
                                                        low_hu=125.0, high_hu=220.0, cortex_hu=335.0)
@@ -630,17 +695,29 @@ def build_case(case, xy_view=256):
     hu_bone = hu_cortex
     z_diaph0 = diaphragm_z_centroid(sd_lung_v["T00"])
 
-    # Precompute T00->T50 displacements for EVERY vessel branch
+    fiss0 = eval_fissures_and_5lobes_phase(fiss_pkg, sd_L_v["T00"], sd_R_v["T00"], sp_view, cort_mask=cort0)
+    t_fiss = fit_fissure_pleura_thickness_t00(ct0_v, dens_0_ext, hu_musc, fiss0["kernels"], sd_lung_v["T00"], alpha_ves_0)
+    alpha_fiss_0 = np.maximum.reduce([t_fiss[k] * fiss0["kernels"][k] for k in range(3)]).astype(np.float32)
+    print(f"  3 fissure pleura fitted (T00): L_obl={t_fiss[0]:.2f}mm, R_obl={t_fiss[1]:.2f}mm, R_hor={t_fiss[2]:.2f}mm", flush=True)
+
+    # Precompute T00->T50 displacements for EVERY vessel branch (using its own lobe FEM mesh when available!)
     all_br_0 = trees_0["left"] + trees_0["right"]
-    nonempty_ix = [i for i, b in enumerate(all_br_0) if len(b["pts"]) > 0]
-    all_xyz = np.vstack([all_br_0[i]["pts"][:, :3] for i in nonempty_ix]) if nonempty_ix else np.zeros((0, 3))
-    all_u50 = eval_u(all_xyz, u50_nodes) if len(all_xyz) else np.zeros((0, 3))
     all_br_u50 = [np.zeros((0, 3), dtype=np.float32) for _ in all_br_0]
-    off = 0
-    for i in nonempty_ix:
-        n_i = len(all_br_0[i]["pts"])
-        all_br_u50[i] = all_u50[off:off + n_i]
-        off += n_i
+    for lid_grp in range(0, 6):
+        idxs = [i for i, b in enumerate(all_br_0) if len(b["pts"]) > 0 and int(b.get("lobe", 0)) == lid_grp]
+        if not idxs:
+            continue
+        pts_grp = np.vstack([all_br_0[i]["pts"][:, :3] for i in idxs])
+        lname = LOBES_5[lid_grp - 1] if 1 <= lid_grp <= 5 else None
+        if lname and lname in meshes:
+            u_grp = meshes[lname].interp_points(u50_nodes[lname], pts_grp)
+        else:
+            u_grp = eval_u(pts_grp, u50_nodes)
+        off = 0
+        for i in idxs:
+            n_i = len(all_br_0[i]["pts"])
+            all_br_u50[i] = u_grp[off:off + n_i]
+            off += n_i
 
     real_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
     code_4d = np.zeros((10, shape[0], xy_view, xy_view), dtype=np.uint8)
@@ -662,6 +739,7 @@ def build_case(case, xy_view=256):
             alpha_ph, hu_ves_ph = alpha_ves_0, hu_ves_vol_0
             hull_p, cort_p, trab_p = hull0, cort0, trab0
             aa_p, ag_p = aa0, ag0
+            fiss_p, alpha_fiss_p = fiss0, alpha_fiss_0
             dens_ph = dens_0_ext
             fv_p = fascia_pkg["F_visc0"]
         else:
@@ -679,11 +757,17 @@ def build_case(case, xy_view=256):
             gi_p = fit_gi_gas_splines(ct_ph, sd_sk, lg_old_v[ph], am_p, sp_view, hu_soft_ref=hu_musc, gas_thresh_hu=-260.0, max_boxes=5, true_lung_mask=tlg_p)
             ag_p = render_gi_gas_fraction(gi_p, sh_view) if gi_p else np.zeros(sh_view, np.float32)
 
+            fiss_p = eval_fissures_and_5lobes_phase(fiss_pkg, sd_L_v[ph], sd_R_v[ph], sp_view,
+                                                    u50_grid_zyx_mm=u50_view_grid, frac=frac, cort_mask=cort_p)
+            alpha_fiss_p = np.maximum.reduce([t_fiss[k] * fiss_p["kernels"][k] for k in range(3)]).astype(np.float32)
+
             vl_p = v0_lobes + frac * (v5_lobes - v0_lobes)
             scale_tot = (float(V_arr[idx_p]) / max(float(V_arr[0]), 0.1)) / max(float(vl_p.sum() / v0_lobes.sum()), 0.1)
             ratios_5 = v0_lobes / np.maximum(vl_p * scale_tot, 10.0)
             dz_p = diaphragm_z_centroid(sd_lg) - z_diaph0
-            dens_ph = eval_hierarchical_5lobe_phase(pkg5, sd_L_v[ph], sd_R_v[ph], lobe_vol_ratios=ratios_5, dz_shift_vox=dz_p, band_mm=8.0)
+            dens_ph = eval_hierarchical_5lobe_phase(pkg5, sd_L_v[ph], sd_R_v[ph], lobe_vol_ratios=ratios_5,
+                                                    dz_shift_vox=dz_p, band_mm=8.0,
+                                                    wL0_override=fiss_p["wL0_ph"], wR_override=fiss_p["wR_ph"])
             fv_p = eval_visceral_fat_phase(fascia_pkg["knots_visc"], sh_view, dz_shift_vox=dz_p)
 
         P_final = render_parametric_ct(
@@ -692,6 +776,7 @@ def build_case(case, xy_view=256):
             hu_musc, hu_fat, sp_view,
             cort_p, trab_p, hu_cortex, hu_trabec,
             fascia_pkg["D_fat_0"], fv_p,
+            alpha_fissure=alpha_fiss_p,
         )
 
         if ph in ("T00", "T50"):
@@ -712,18 +797,32 @@ def build_case(case, xy_view=256):
 
         real_4d[idx_p] = hu_to_uint8(ct_ph)
         code_4d[idx_p] = hu_to_uint8(P_final)
-        lung_4d[idx_p] = ((sd_lg <= -0.10) & (~cort_p)).astype(np.uint8)
+        lung_4d[idx_p] = fiss_p["lobe_labels"]
         bone_4d[idx_p] = hull_p.astype(np.uint8)
         skin_4d[idx_p] = (sd_sk <= 0.0).astype(np.uint8)
 
+    def _lobe5_dice(pred_lbl, gt_dict):
+        if gt_dict is None:
+            return None
+        ds = []
+        for lid_d, lname in enumerate(LOBES_5, start=1):
+            a = (pred_lbl == lid_d)
+            b = gt_dict[lname]
+            ds.append(float(2 * (a & b).sum() / max(int(a.sum()) + int(b.sum()), 1)))
+        return round(float(np.mean(ds)), 4)
+
+    lobe5_dice_0 = _lobe5_dice(lung_4d[0], lobes_0_v)
+    lobe5_dice_5 = _lobe5_dice(lung_4d[5], lobes_5_v)
+
     # Compact vessel & airway tree polylines for live vector rendering in "How the Code Works" panel!
-    cand_br = [(all_br_0[i]["pts"], all_br_u50[i], float(br_hu_0[i])) for i in range(len(all_br_0)) if len(all_br_0[i]["pts"]) >= 2]
+    cand_br = [(all_br_0[i]["pts"], all_br_u50[i], float(br_hu_0[i]), int(all_br_0[i].get("lobe", 0)))
+               for i in range(len(all_br_0)) if len(all_br_0[i]["pts"]) >= 2]
     ranked = sorted(cand_br, key=lambda kv: -(len(kv[0]) * float(kv[0][:, 3].mean())))[:450]
     ves_vec = []
-    for p, u_b, h_b in ranked:
+    for p, u_b, h_b, lb_i in ranked:
         step = max(1, len(p) // 7)
         ix = sorted(set(list(range(0, len(p), step)) + [len(p) - 1]))
-        ves_vec.append(dict(p=np.round(p[ix], 1).tolist(), u=np.round(u_b[ix], 1).tolist(), hu=round(h_b, 1)))
+        ves_vec.append(dict(p=np.round(p[ix], 1).tolist(), u=np.round(u_b[ix], 1).tolist(), hu=round(h_b, 1), lobe=lb_i))
 
     air_vec = []
     for b in ab0:
@@ -737,21 +836,23 @@ def build_case(case, xy_view=256):
     air_nums = sum(4 * len(b["pts"]) for b in ab0)
     gas_nums = sum(int(np.prod(p["knots"].shape)) + 6 for p in gi0)
     fascia_nums = int(np.prod(fascia_pkg["knots_dfat"].shape)) + int(np.prod(fascia_pkg["knots_visc"].shape))
+    fiss_nums = 3 * int(np.prod(FISSURE_GRID)) + 3
     perim0 = (sd_skin_v["T00"] < -1.0) & (sd_skin_v["T00"] > -6.0)
     p10_d, p90_d = np.percentile(fascia_pkg["D_fat_0"][perim0], [10, 90]) if np.any(perim0) else (5.0, 25.0)
 
     sample_code = {
         "skin": f"skin_sdf_3d(knots={skin_nums}, dice={body_dice_0:.4f}) + fascia_subq_spline(knots=3072, d_fat={p10_d:.0f}..{p90_d:.0f}mm) + visc_fat_spline(knots=3072)",
-        "lungs": f"per_lung_sdf(knots={lung_nums}, dice={lung_dice_0:.4f}) + airway_tree(branches={len(ab0)}) + gi_gas(boxes={len(gi0)})",
+        "lungs": f"per_lung_sdf(knots={lung_nums}, dice={lung_dice_0:.4f}) + fissure_sheets_3(knots={fiss_nums-3}, pleura={t_fiss[0]:.2f}/{t_fiss[1]:.2f}/{t_fiss[2]:.2f}mm, 5lobe_dice={lobe5_dice_0 or 0.0:.3f}) + airway_tree(branches={len(ab0)}) + gi_gas(boxes={len(gi0)})",
         "skeleton": f"skeleton_2comp(cortex={hu_cortex:.0f}HU, trabec_marrow={hu_trabec:.0f}HU)",
-        "vessels": f"branch('right', id=0, parent=-1, lumen_HU={ves_vec[0]['hu'] if ves_vec else 65.0}, pts={ves_vec[0]['p'][:3] if ves_vec else []})",
+        "vessels": f"lobar_vessel_trees(5_lobes, branches={len(all_br_0)}, ex_HU={ves_vec[0]['hu'] if ves_vec else 65.0}, pts={ves_vec[0]['p'][:3] if ves_vec else []})",
         "materials": f"materials(cortex={hu_cortex:.0f}, trabec={hu_trabec:.0f}, lean={hu_musc:.0f}, fat={hu_fat:.0f} HU; hier_5lobe_poly=40 terms)",
     }
 
-    total_nums = skin_nums + lung_nums + ves_nums + 45 + air_nums + gas_nums + fascia_nums
+    total_nums = skin_nums + lung_nums + fiss_nums + ves_nums + 45 + air_nums + gas_nums + fascia_nums
     body_vox = int(bodies["T00"].sum())
 
     meta = dict(
+        bundle_version=2,
         case=case,
         motion_mode=motion_mode,
         shape_orig=list(shape),
@@ -764,13 +865,16 @@ def build_case(case, xy_view=256):
         phase_fracs=[round(float(np.clip(dV_arr[i] / denom_v, -0.1, 1.15)) if i > 0 else 0.0, 3) for i in range(10)],
         volume_swing_mL=round(float((V_arr.max() - V_arr.min()) * 1000.0), 1),
         program_size=dict(
-            skin=skin_nums, lungs_sh=lung_nums, vessels=ves_nums, materials_poly=45,
+            skin=skin_nums, lungs_sh=lung_nums, fissures=fiss_nums, vessels=ves_nums, materials_poly=45,
             airways_gas=air_nums + gas_nums, fascia_adipose=fascia_nums,
             total_numbers=total_nums, body_voxels=body_vox, compression_x=round(body_vox / max(total_nums, 1), 1),
         ),
         scores=dict(
             skin_dice=round(body_dice_0, 4),
             lung_sh_dice=round(lung_dice_0, 4),
+            lobe5_dice_T00=lobe5_dice_0,
+            lobe5_dice_T50_heldout=lobe5_dice_5,
+            fissure_pleura_mm=[round(float(x), 3) for x in t_fiss],
             recon_R2_T00=r2_T00,
             recon_RMSE_HU_T00=rmse_T00,
             recon_R2_T50_heldout=r2_T50,

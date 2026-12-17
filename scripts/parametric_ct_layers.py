@@ -21,6 +21,7 @@ GAS_GRID = (10, 12, 12)
 PER_LUNG_GRID = (22, 30, 20)
 FASCIA_GRID = (12, 16, 16)
 VISC_FAT_GRID = (12, 16, 16)
+FISSURE_GRID = (10, 14, 10)
 
 
 def fit_single_lung_sdf(mask, sp_zyx, grid=PER_LUNG_GRID):
@@ -332,13 +333,200 @@ def fit_hierarchical_5lobe_poly(ct0, lobes_list_0, L0, R0, ves_mask0, sp_zyx, fi
     return dict(base_coefs=base_coefs, lobe_deltas=lobe_deltas, norm_coords=(zn, yn, xn), wL0=wL0, wR=wR)
 
 
-def eval_hierarchical_5lobe_phase(pkg5, sd_L, sd_R, lobe_vol_ratios=None, dz_shift_vox=0.0, band_mm=8.0):
+def fit_fissure_sheets_t00(lobes_list_0, L0, R0, sp_zyx, grid=FISSURE_GRID):
+    """Fit 3 smooth level-set fissure surfaces (L oblique, R oblique, R horizontal) inside per-lung bboxes."""
+    def _bbox(m):
+        idx = np.argwhere(m)
+        if len(idx) == 0:
+            return np.zeros(3, int), np.array(m.shape, int)
+        pad = np.array([8, 10, 10], dtype=int)
+        return np.maximum(idx.min(0) - pad, 0), np.minimum(idx.max(0) + pad + 1, m.shape)
+
+    def _sd_box(m, lo, hi):
+        sub = m[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        if not np.any(sub):
+            return np.full(sub.shape, 250.0, dtype=np.float32)
+        if np.all(sub):
+            return np.full(sub.shape, -250.0, dtype=np.float32)
+        return (ndi.distance_transform_edt(~sub, sampling=sp_zyx).astype(np.float32)
+                - ndi.distance_transform_edt(sub, sampling=sp_zyx).astype(np.float32))
+
+    def _to_knots(psi_sub):
+        g_sh = tuple(min(g, s) for g, s in zip(grid, psi_sub.shape))
+        f = np.array(g_sh, dtype=float) / np.array(psi_sub.shape, dtype=float)
+        return ndi.zoom(psi_sub, f, order=1, mode="nearest").astype(np.float32)
+
+    L_lo, L_hi = _bbox(L0)
+    sd_lul = _sd_box(lobes_list_0[0], L_lo, L_hi)
+    sd_lll = _sd_box(lobes_list_0[1], L_lo, L_hi)
+    psi_L_obl = 0.5 * (sd_lul - sd_lll)
+
+    R_lo, R_hi = _bbox(R0)
+    sd_rsup = _sd_box(lobes_list_0[2] | lobes_list_0[3], R_lo, R_hi)
+    sd_rll = _sd_box(lobes_list_0[4], R_lo, R_hi)
+    psi_R_obl = 0.5 * (sd_rsup - sd_rll)
+
+    sd_rul = _sd_box(lobes_list_0[2], R_lo, R_hi)
+    sd_rml = _sd_box(lobes_list_0[3], R_lo, R_hi)
+    psi_R_hor = 0.5 * (sd_rul - sd_rml)
+
+    return dict(
+        L_lo=L_lo, L_hi=L_hi, R_lo=R_lo, R_hi=R_hi,
+        knots_L_obl=_to_knots(psi_L_obl),
+        knots_R_obl=_to_knots(psi_R_obl),
+        knots_R_hor=_to_knots(psi_R_hor),
+    )
+
+
+def eval_fissures_and_5lobes_phase(fiss_pkg, sd_L, sd_R, sp_zyx, u50_grid_zyx_mm=None, frac=0.0, cort_mask=None):
+    """Evaluate convected 3 fissure fields, sharp 5-lobe masks/weights, and sub-voxel pleural sheet kernels."""
+    shape = sd_L.shape
+
+    def _eval_knots(knots, lo, hi):
+        sub_sh = hi - lo
+        f = sub_sh.astype(float) / np.array(knots.shape, dtype=float)
+        box = ndi.zoom(knots, f, order=3, mode="nearest").astype(np.float32)
+        # Replicate box border values smoothly outside tight bbox
+        zz = np.clip(np.arange(shape[0]) - lo[0], 0, sub_sh[0] - 1)
+        yy = np.clip(np.arange(shape[1]) - lo[1], 0, sub_sh[1] - 1)
+        xx = np.clip(np.arange(shape[2]) - lo[2], 0, sub_sh[2] - 1)
+        return box[np.ix_(zz, yy, xx)]
+
+    psi_L_obl = _eval_knots(fiss_pkg["knots_L_obl"], fiss_pkg["L_lo"], fiss_pkg["L_hi"])
+    psi_R_obl = _eval_knots(fiss_pkg["knots_R_obl"], fiss_pkg["R_lo"], fiss_pkg["R_hi"])
+    psi_R_hor = _eval_knots(fiss_pkg["knots_R_hor"], fiss_pkg["R_lo"], fiss_pkg["R_hi"])
+
+    # 2-step semi-Lagrangian backward lookup along U_50(x) inside lungs: psi(x, t) = psi_0(x - frac * u_50)
+    if u50_grid_zyx_mm is not None and abs(float(frac)) > 1e-3:
+        lung_band = (sd_L < 8.0) | (sd_R < 8.0)
+        zyx = np.argwhere(lung_band)
+        if len(zyx) > 0:
+            ug_sh = np.array(u50_grid_zyx_mm.shape[1:], dtype=np.float32)
+            full_sh = np.array(shape, dtype=np.float32)
+            # u50_grid spans full image from index 0 to full_sh-1 uniformly
+            scale_u = (ug_sh - 1.0) / np.maximum(full_sh - 1.0, 1.0)
+            inv_sp = (1.0 / np.asarray(sp_zyx, dtype=np.float32))
+            p_cur = zyx.astype(np.float32)
+
+            def _sample_u(pts_idx):
+                c_u = (pts_idx * scale_u[None, :]).T
+                return np.stack([
+                    ndi.map_coordinates(u50_grid_zyx_mm[k], c_u, order=1, mode="nearest")
+                    for k in range(3)
+                ], axis=1)
+
+            u1 = _sample_u(p_cur)
+            p_mid = p_cur - float(frac) * u1 * inv_sp[None, :]
+            u2 = _sample_u(p_mid)
+            p_back = (p_cur - 0.5 * float(frac) * (u1 + u2) * inv_sp[None, :]).T
+
+            sel_L = sd_L[lung_band] <= sd_R[lung_band]
+            sel_R = ~sel_L
+            if np.any(sel_L):
+                psi_L_obl[zyx[sel_L, 0], zyx[sel_L, 1], zyx[sel_L, 2]] = ndi.map_coordinates(
+                    psi_L_obl, p_back[:, sel_L], order=1, mode="nearest"
+                )
+            if np.any(sel_R):
+                pR = p_back[:, sel_R]
+                zyx_R = zyx[sel_R]
+                psi_R_obl[zyx_R[:, 0], zyx_R[:, 1], zyx_R[:, 2]] = ndi.map_coordinates(psi_R_obl, pR, order=1, mode="nearest")
+                psi_R_hor[zyx_R[:, 0], zyx_R[:, 1], zyx_R[:, 2]] = ndi.map_coordinates(psi_R_hor, pR, order=1, mode="nearest")
+
+    # 5-lobe uint8 label map (1=LUL, 2=LLL, 3=RUL, 4=RML, 5=RLL)
+    in_L = (sd_L <= sd_R) & (sd_L <= -0.10)
+    in_R = (sd_R < sd_L) & (sd_R <= -0.10)
+    if cort_mask is not None:
+        in_L &= (~cort_mask)
+        in_R &= (~cort_mask)
+    lobe_labels = np.zeros(shape, dtype=np.uint8)
+    lobe_labels[in_L & (psi_L_obl <= 0.0)] = 1
+    lobe_labels[in_L & (psi_L_obl > 0.0)] = 2
+    lobe_labels[in_R & (psi_R_obl > 0.0)] = 5
+    lobe_labels[in_R & (psi_R_obl <= 0.0) & (psi_R_hor <= 0.0)] = 3
+    lobe_labels[in_R & (psi_R_obl <= 0.0) & (psi_R_hor > 0.0)] = 4
+
+    # Sharp (1.2 mm) phase-accurate 5-lobe weights for parenchymal density evaluation
+    wL0_ph = 0.5 * (1.0 - erf(psi_L_obl / 1.2)).astype(np.float32)
+    w_rll = 0.5 * (1.0 + erf(psi_R_obl / 1.2)).astype(np.float32)
+    w_rul_given_sup = 0.5 * (1.0 - erf(psi_R_hor / 1.2)).astype(np.float32)
+    wR_ph = np.stack([
+        (1.0 - w_rll) * w_rul_given_sup,
+        (1.0 - w_rll) * (1.0 - w_rul_given_sup),
+        w_rll,
+    ], axis=0).astype(np.float32)
+
+    # Orientation-aware sub-voxel visceral pleural fissure kernels (mm^-1)
+    sd_min = np.minimum(sd_L, sd_R)
+    w_in = np.clip((-sd_min - 1.5) / 2.5, 0.0, 1.0).astype(np.float32)
+    sz_mm = float(sp_zyx[0])
+
+    def _fiss_kernel(psi, mask_side, gate=None):
+        ker = np.zeros(shape, dtype=np.float32)
+        cand = mask_side & (np.abs(psi) < 5.5) & (w_in > 0.02)
+        if not np.any(cand):
+            return ker
+        idx = np.argwhere(cand)
+        lo = np.maximum(idx.min(0) - 2, 0)
+        hi = np.minimum(idx.max(0) + 3, shape)
+        sub_p = psi[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        gz, gy, gx = np.gradient(sub_p, float(sp_zyx[0]), float(sp_zyx[1]), float(sp_zyx[2]))
+        gnorm = np.maximum(np.sqrt(gz * gz + gy * gy + gx * gx), 0.65)
+        psi_hat = sub_p / gnorm
+        nz_f = np.abs(gz) / gnorm
+        sig_f = np.sqrt(0.85 ** 2 + (0.36 * sz_mm * nz_f) ** 2)
+        k_sub = (w_in[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] / (np.sqrt(2.0 * np.pi) * sig_f)) * np.exp(
+            -0.5 * (psi_hat / sig_f) ** 2
+        )
+        if gate is not None:
+            k_sub *= gate[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        sub_cand = np.abs(psi_hat) < 4.0
+        ker[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] = np.where(sub_cand, k_sub, 0.0).astype(np.float32)
+        return ker
+
+    K_L_obl = _fiss_kernel(psi_L_obl, sd_L <= sd_R)
+    K_R_obl = _fiss_kernel(psi_R_obl, sd_R < sd_L)
+    gate_hor = (0.5 * (1.0 - erf(psi_R_obl / 1.4))).astype(np.float32)
+    K_R_hor = _fiss_kernel(psi_R_hor, sd_R < sd_L, gate=gate_hor)
+
+    return dict(
+        lobe_labels=lobe_labels,
+        wL0_ph=wL0_ph,
+        wR_ph=wR_ph,
+        kernels=(K_L_obl, K_R_obl, K_R_hor),
+        psi=(psi_L_obl, psi_R_obl, psi_R_hor),
+    )
+
+
+def fit_fissure_pleura_thickness_t00(ct0, dens_par0, hu_lean, kernels_0, sd_lung0, alpha_ves0):
+    """Empirical-Bayes fit of effective visceral pleural thickness t_f in [0.32, 0.78] mm per fissure on T00."""
+    t_prior = 0.44
+    t_fiss = np.full(3, t_prior, dtype=np.float32)
+    valid_base = (sd_lung0 < -4.0) & (alpha_ves0 < 0.04) & (ct0 < -350.0)
+    diff_hu = (float(hu_lean) - dens_par0).astype(np.float64)
+    resid = (ct0 - dens_par0).astype(np.float64)
+    for fi in range(3):
+        Kf = kernels_0[fi]
+        m = valid_base & (Kf > 0.04)
+        if int(m.sum()) < 25:
+            continue
+        x = Kf[m].astype(np.float64) * diff_hu[m]
+        y = resid[m]
+        sxx = float(np.sum(x * x))
+        lam = 0.30 * sxx + 1e4
+        t_est = (float(np.sum(x * y)) + lam * t_prior) / max(sxx + lam, 1e-6)
+        t_fiss[fi] = float(np.clip(t_est, 0.32, 0.78))
+    return t_fiss
+
+
+def eval_hierarchical_5lobe_phase(pkg5, sd_L, sd_R, lobe_vol_ratios=None, dz_shift_vox=0.0, band_mm=8.0,
+                                  wL0_override=None, wR_override=None):
     zn, yn, xn = pkg5["norm_coords"]
     base_coefs, lobe_deltas = pkg5["base_coefs"], pkg5["lobe_deltas"]
-    wL0, wR = pkg5["wL0"], pkg5["wR"]
+    wL0 = wL0_override if wL0_override is not None else pkg5["wL0"]
+    wR = wR_override if wR_override is not None else pkg5["wR"]
     r5 = [1.0] * 5 if lobe_vol_ratios is None else [float(np.clip(x, 0.55, 1.45)) for x in lobe_vol_ratios]
 
-    if abs(float(dz_shift_vox)) > 0.1:
+    if wL0_override is None and wR_override is None and abs(float(dz_shift_vox)) > 0.1:
         wL0 = ndi.shift(wL0, (float(dz_shift_vox) * 0.60, 0.0, 0.0), order=1, mode="nearest")
         wR = np.stack([ndi.shift(wR[k], (float(dz_shift_vox) * 0.60, 0.0, 0.0), order=1, mode="nearest") for k in range(3)], 0)
         wR = np.clip(wR, 0.0, 1.0)
@@ -377,6 +565,7 @@ def render_parametric_ct(
     sig_fascia_mm=2.4, visc_gain=1.00,
     sig_pl_xy=1.15, kz_pl=0.38, delta_pl_mm=-0.10,
     sigma_skin_xy=1.20, d_dermis_mm=2.8,
+    alpha_fissure=None,
 ):
     """Composite all parametric anatomy primitives with anisotropic scanner SSP/PSF partial volume."""
     depth_mm = -sd_skin
@@ -417,7 +606,12 @@ def render_parametric_ct(
         P_extra = (1.0 - aa) * P_extra + aa * (-995.0)
 
     a_v = np.clip(alpha_ves, 0.0, 1.0)
-    P_lung = (1.0 - a_v) * dens_lung_ext + a_v * hu_ves
+    if alpha_fissure is not None:
+        a_f = np.clip(alpha_fissure, 0.0, 0.42)
+        par_fiss = (1.0 - a_f) * dens_lung_ext + a_f * hu_lean
+    else:
+        par_fiss = dens_lung_ext
+    P_lung = (1.0 - a_v) * par_fiss + a_v * hu_ves
 
     alpha_lung = np.where(-sd_lung + delta_pl_mm >= 7.5, 1.0, 0.0).astype(np.float32)
     pl_band = np.abs(-sd_lung + delta_pl_mm) < 7.5

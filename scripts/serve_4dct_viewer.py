@@ -5,7 +5,7 @@ Serves scripts/viewer_4dct/index.html and streams local case bundles from result
 
 Usage: python scripts/serve_4dct_viewer.py [port]   (default: 8765)
 """
-import sys, os, json, re
+import sys, os, json, re, struct
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 import numpy as np
@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from dirlab4d_native import load_phase, segment_body_and_lungs
 
 VIEWER_HTML = os.path.join(ROOT, "scripts", "viewer_4dct", "index.html")
+CODE_EXPLORER_HTML = os.path.join(ROOT, "scripts", "viewer_4dct", "code_explorer.html")
 DATA_DIR = os.path.join(ROOT, "results", "viewer_4dct")
 try:
     from local_config import TS4D as _TS4D
@@ -51,6 +52,9 @@ def get_vol_bytes(case, key):
 
 
 _SEG_CACHE = {}
+_EXPLORER_CACHE = {}
+_EXPLORER_ORDER = []
+_EXPLORER_MAX = 8
 
 
 def get_real_seg(case):
@@ -141,25 +145,89 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, b"index.html not found", "text/plain")
             return self._send(200, open(VIEWER_HTML, "rb").read(), "text/html; charset=utf-8")
 
+        if path in ("/code", "/code/"):
+            if not os.path.exists(CODE_EXPLORER_HTML):
+                return self._send(404, b"code_explorer.html not found", "text/plain")
+            return self._send(200, open(CODE_EXPLORER_HTML, "rb").read(), "text/html; charset=utf-8")
+
+        if path == "/api/code_explorer/meta":
+            mp = os.path.join(DATA_DIR, "code_explorer_meta.json")
+            if not os.path.exists(mp):
+                return self._send(404, b"code explorer meta not built", "text/plain")
+            return self._send(200, open(mp, "rb").read(), "application/json")
+
+        if path == "/api/code_explorer/basis":
+            bp = os.path.join(DATA_DIR, "code_explorer_basis.bin")
+            if not os.path.exists(bp):
+                return self._send(404, b"code explorer basis not built", "text/plain")
+            return self._send(200, open(bp, "rb").read(), "application/octet-stream")
+
+        m_exp = re.match(r"^/api/code_explorer/patient/([A-Za-z0-9_]+)$", path)
+        if m_exp:
+            pid = m_exp.group(1)
+            pp = os.path.join(DATA_DIR, f"explorer_pat_{pid}.npz")
+            if not os.path.exists(pp):
+                return self._send(404, b"patient pack not found", "text/plain")
+            mt = os.path.getmtime(pp)
+            ck = (pid, mt)
+            if ck in _EXPLORER_CACHE:
+                return self._send(200, _EXPLORER_CACHE[ck], "application/octet-stream")
+            z = np.load(pp)
+            if "vol_4d" in z.files:
+                keys = ("vol_4d",)
+            elif "cor_4d" in z.files:
+                keys = ("cor_4d", "ax_4d", "sag_4d")
+            else:
+                keys = ("cor_exp", "ax_exp", "sag_exp", "cor_insp", "ax_insp", "sag_insp")
+            u8_chunks = [np.ascontiguousarray(z[k], dtype=np.uint8).tobytes() for k in keys]
+            u8_blob = b"".join(u8_chunks)
+            ves = np.ascontiguousarray(z["ves_segs"], dtype="<f4")
+            shapes = {k: list(z[k].shape) for k in keys}
+            # Pad u8_blob + header to 4-byte boundary so Float32Array(buf, f32Off) is aligned
+            pad_u8 = (-len(u8_blob)) % 4
+            hdr_dict = dict(shapes=shapes, u8_bytes=len(u8_blob) + pad_u8, n_ves=int(ves.shape[0]))
+            hdr_raw = json.dumps(hdr_dict).encode("utf-8")
+            pad_hdr = (-len(hdr_raw)) % 4
+            hdr_bytes = hdr_raw + b" " * pad_hdr
+            payload = struct.pack("<I", len(hdr_bytes)) + hdr_bytes + u8_blob + b"\x00" * pad_u8 + ves.tobytes()
+            for old_k in [k for k in _EXPLORER_CACHE if k[0] == pid]:
+                del _EXPLORER_CACHE[old_k]
+                if old_k in _EXPLORER_ORDER:
+                    _EXPLORER_ORDER.remove(old_k)
+            _EXPLORER_CACHE[ck] = payload
+            _EXPLORER_ORDER.append(ck)
+            while len(_EXPLORER_ORDER) > _EXPLORER_MAX:
+                ev = _EXPLORER_ORDER.pop(0)
+                _EXPLORER_CACHE.pop(ev, None)
+            return self._send(200, payload, "application/octet-stream")
+
         if path == "/api/cases":
+            req_ver = 2
             cases = []
             for c in range(1, 11):
                 mp = os.path.join(DATA_DIR, f"case_{c:02d}_meta.json")
                 vp = os.path.join(DATA_DIR, f"case_{c:02d}_vols.npz")
                 if os.path.exists(mp) and os.path.exists(vp):
                     m = json.load(open(mp))
+                    sc = m.get("scores", {})
+                    schema_ok = bool("recon_R2_T50_heldout" in sc and "lobe5_dice_T00" in sc and "lung_R2_T00" in sc)
                     cases.append(dict(
                         case=c, ready=True, mtime=round(os.path.getmtime(vp), 1),
-                        tre_none=m["scores"]["tre_300_none"]["mean"],
-                        tre_ves=m["scores"]["tre_300_vessel_em_fem"]["mean"],
-                        tre_ves_med=m["scores"]["tre_300_vessel_em_fem"]["median"],
-                        r2=m["scores"]["recon_R2_T00"],
+                        bundle_version=m.get("bundle_version", 2 if schema_ok else 1),
+                        required_version=req_ver,
+                        schema_ok=schema_ok,
+                        tre_none=sc["tre_300_none"]["mean"],
+                        tre_ves=sc["tre_300_vessel_em_fem"]["mean"],
+                        tre_ves_med=sc["tre_300_vessel_em_fem"]["median"],
+                        r2=sc["recon_R2_T00"],
+                        r2_t50=sc.get("recon_R2_T50_heldout"),
+                        lung_r2=sc.get("lung_R2_T00"),
                         swing_mL=m["volume_swing_mL"],
                         compression_x=m["program_size"]["compression_x"],
                     ))
                 else:
-                    cases.append(dict(case=c, ready=False))
-            return self._send(200, json.dumps(dict(cases=cases)).encode(), "application/json")
+                    cases.append(dict(case=c, ready=False, required_version=req_ver))
+            return self._send(200, json.dumps(dict(cases=cases, required_version=req_ver)).encode(), "application/json")
 
         m_meta = re.match(r"^/api/case/(\d+)/meta$", path)
         if m_meta:
