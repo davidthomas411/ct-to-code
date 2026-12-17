@@ -180,7 +180,11 @@ fig, ax = plt.subplots(1, 3, figsize=(15, 4.6)); cm = plt.get_cmap("tab10")
 for c in CASES:
     d = D[c]; ax[0].plot(d["dV"][K9], d["dVa"][K9], "o", ms=3, color=cm(CASES.index(c) % 10), label=f"case {c}")
 ax[0].set_xlabel("lung volume change from T50 (mL)"); ax[0].set_ylabel("volume swept by the front skin (mL)"); ax[0].legend(fontsize=5, ncol=3); ax[0].set_title("front skin volume vs lung volume")
-ax[1].scatter(f_dia, t_lo, c=[cm(CASES.index(c) % 10) for c in CASES]); [ax[1].annotate(str(c), (f_dia[i], t_lo[i]), fontsize=7) for i, c in enumerate(CASES)]; ax[1].set_xlabel("diaphragm fraction of lung volume change (CT)"); ax[1].set_ylabel("lower fraction of front skin volume change"); ax[1].set_title("type: skin against diaphragm")
+cols = [cm(CASES.index(c) % 10) for c in CASES]; vm_ = np.asarray(vm, bool)
+for flag, kw in ((True, {}), (False, {"facecolors": "none"})):          # open circles: lung base within 5 mm of the scan end, diaphragm measure not valid, left out of the correlations
+    ii = np.nonzero(vm_ == flag)[0]
+    if len(ii): ax[1].scatter(f_dia[ii], t_lo[ii], **({"c": [cols[i] for i in ii]} if flag else {"edgecolors": [cols[i] for i in ii], **kw}))
+[ax[1].annotate(str(c), (f_dia[i], t_lo[i]), fontsize=7) for i, c in enumerate(CASES)]; ax[1].set_xlabel("diaphragm fraction of lung volume change (CT)"); ax[1].set_ylabel("lower fraction of front skin volume change"); ax[1].set_title("type: skin against diaphragm (open: not valid)")
 ax[2].bar([str(c) for c in CASES], [D[c]["r2_lopo"] for c in CASES], color=[cm(CASES.index(c) % 10) for c in CASES]); ax[2].set_ylabel("R2, leave one phase out"); ax[2].set_xlabel("case"); ax[2].set_title("skin shape from lung volume")
 for a in ax: a.spines[["top", "right"]].set_visible(False)
 fig.tight_layout(); fig.savefig(SV_OUT + ".png", dpi=110)

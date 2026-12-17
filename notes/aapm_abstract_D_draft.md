@@ -32,6 +32,16 @@ A routine thoracic CT can be converted to a phantom with exact labels, materials
 | Landmark errors 22.8, 5.8, 2.3, 6.8 mm | results/fem_copd_NN.json, results/fem_d4_caseNN.json |
 | WEPL 1.20 mm | second tool's result, not rerun; see notes/status.json |
 | Timing, success rate, fidelity over [N] scans | to come from results/batch_* of the server run |
+| Pilot batch, 20 4D-Lung baseline scans: 19 of 20 completed on the first pass, 20 of 20 after one fix; median 444 s per scan (first-pass 19) | run folder `C:\Users\david\Documents\Thomas-lab\ct-to-code-run\out` (`summary.csv`, `scans/*/status.json`); not under version control |
+
+## Pilot batch run (December 16, 2026): 20 4D-Lung baseline scans on a laptop
+
+What was run: `scripts/batch_phantom.py`, 2 scans in parallel, one TotalSegmentator job at a time on one NVIDIA RTX 4060 (8 GB), WSL, input DICOM series of the 50% phase of the 20 baseline sessions (3 mm slices, 0.98 to 1.16 mm in plane, 231 to 447 mm in z). Another job (the skin extraction of note `skin_volume_test.md`) ran on the same machine and competed for CPU and disk, so the times are not those of an idle machine.
+
+- Completion: 19 of 20 scans produced the full 4,370-number description on the first pass. Scan 109 failed in the skeleton stage: its right 12th rib mask is one 144-voxel blob with no usable centerline. After the fix (commit f97f392: the rib is left out and its numbers are NaN) the scan completed, so the rate is 95% on the first pass and 100% after one code change. "Completed" means every stage ran and wrote its output; it does not mean the fit is accurate.
+- Time per scan, 19 first-pass scans: median 444 s, mean 457 s. Stage medians: masks (TotalSegmentator) 157 s, vessel filter 116 s, vessel tree 51 s, skeleton 37 s, bones 31 s, HU classes 24 s, features 7 s. Wall time for all 20 scans: 1.3 h, about 3.9 min per scan of throughput with 2 scans in parallel. The rerun of scan 109 took 196 s (masks cached; the first attempt had taken 326 s before it failed).
+- Missing parts in the 20 programs: 11 scans have at least one rib missing (mean 5.0% of the 24 ribs, about 1.2 ribs per scan), 2 scans have a vertebra missing (mean 1.7% of the 12 thoracic vertebrae in the feature vector); no scan is missing skin, lungs, vessels or materials.
+- Not checked on these 20 scans: fidelity (Dice, R2, WEPL), the accuracy of the vessel and rib programs, the DICOM-to-working-grid conversion beyond the orientation check, and whether 3 mm slices are enough for the vessel tree (the working grid is 2 mm in z).
 
 ## Open before submitting
 

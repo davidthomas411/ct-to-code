@@ -25,32 +25,28 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Negative | Step 2: anatomy plus physics without a driver (4DCT, leave one case out) | Mean field 3.45 mm; elastic lung under the atlas normal motion 5.09; under the full atlas boundary motion 3.30 (0.15 mm gain). Best single amplitude scale per case ranges 0.3 to 1.6; with it known exactly the error is 2.90 mm | notes/physical_parameters.md section 10; results/lung_predict_atlasfem_d4.json |
 | Negative | Amplitude of the mean motion from exhale-scan anatomy (4DCT, leave one case out) | Lung volume, height, depth, width: correlations with the best amplitude factor +0.17, +0.06, +0.31, +0.45; held-out error 3.44 to 3.84 mm against 3.45 unscaled. No size number predicts the amplitude (10 cases) | notes/physical_parameters.md section 11 |
 | Reviewed | agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard) | Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence. Change list for agy committed as notes/for_agy.md (agy gets it by pulling main) | notes/agy_viewer_review.md |
-| Done | Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases | Front skin motion is linear in lung volume within a patient (R2 0.88 per pixel, leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. No skin-derived breathing type was stable against the internal measure of diaphragm motion (the two internal measures disagree, r 0.00); skin numbers did not beat the mean field for internal motion (3.75 to 3.99 against 3.45 mm). The scans end within 32 mm of the lung base, so the abdominal wall is not seen; the 4D-Lung version (abdomen included) is running | notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_internal.json |
-
-## In progress
-
-| Status | Item | Detail |
-|---|---|---|
-| Running | Batch runner on the 20 4D-Lung baseline sessions (end-exhale phase), in WSL with TotalSegmentator on the GPU | Started 16:29; 2 workers; first two scans done in 554 s and 638 s each; the rest pending. Files are copied to C: because WSL does not see the D: drive. Success rate and timing to be read from the summary when it ends |
-| Running | Skin and volume extraction on 4D-Lung (20 patients x 10 phases; abdomen is inside the scan) | scripts/skin_volume_extract_4dlung.py, about 35 s per phase scan, 2 workers; then the same tests as the DIR-Lab run |
+| Done | Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases and 4D-Lung 20 patients x 10 phases | DIR-Lab: front skin motion is linear in lung volume within a patient (R2 0.88 per pixel, leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. 4D-Lung: R2 0.83 per pixel, slope median 0.152 (-0.08 to 0.35); one slope errs 47% of range, the patient's own 15% (8% in the 13 patients with a clear signal); in 5 of 20 patients the front skin does not track lung volume (slope below 0.03). The slope rises with how much abdomen the scan includes (r 0.47, permutation p 0.03, 20 patients); in the 4 scans that include the upper abdomen, 25% to 42% of the front-skin volume change lies below the lowest lung point. Front-skin slope falls as the segmentation diaphragm fraction rises in both sets (-0.70, n 9; -0.52, n 17); the other type correlations are not stable. Skin numbers did not beat the mean field for internal motion on DIR-Lab (3.75 to 3.99 against 3.45 mm); not testable on 4D-Lung (no landmarks) | notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_4dlung.json, results/skin_volume_internal.json |
+| Done | Batch runner on the 20 4D-Lung baseline sessions (50% phase), laptop, WSL, TotalSegmentator on one RTX 4060 | 19 of 20 completed on the first pass; scan 109 failed in the skeleton stage (right 12th rib mask is a 144-voxel blob), fixed in commit f97f392 (the rib is left out), then 20 of 20. Median 444 s per scan over the 19 first-pass scans (mean 457 s), 2 scans in parallel with another job competing; 1.3 h wall for 20 scans. Missing parts: at least one rib in 11 scans (mean 5.0% of ribs), a vertebra in 2 scans, none for skin, lungs, vessels or materials. Fidelity (Dice, R2, WEPL) was not scored on these scans | notes/aapm_abstract_D_draft.md (pilot batch section); run folder C:\Users\david\Documents\Thomas-lab\ct-to-code-run\out (summary.csv) |
+| Decided | AAPM abstract direction: option D, patient-derived phantoms at scale (B, what the physics adds, is the fallback) | Draft with brackets for the server-run numbers; motion is a separate add-on from 20 paired cases | notes/aapm_abstract_D_draft.md |
 
 ## Next
 
 | Order | Item | Needs |
 |---|---|---|
-| 1 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
-| 2 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
-| 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
-| 4 | 4D-Lung: repeat sessions (another 62 sessions, about 36 GB) for within-patient variability; anatomy-only predictor of tumor range against mean and location baselines on the 19 usable baselines (a 10 mm endpoint has only 1 positive here, so use the continuous range) | Your approval to download the repeat sessions; code |
-| 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
-| 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
+| 1 | Skin and lung numbers against tumor range on the 19 usable 4D-Lung baselines (front-skin slope and swept volume, abdomen share, lung volume range, diaphragm fraction), with lung volume range as the baseline (use the continuous range; only 1 of 19 reaches 10 mm) | Code only; the skin numbers exist in results/skin_volume_4dlung.json |
+| 2 | Score fidelity over the 20 pilot programs: Dice per structure, redrawn-CT R2, WEPL (the runner records completion and timing only) | Code only |
+| 3 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
+| 4 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
+| 5 | 100-scan batch run for failure rate and timing | GPU server access (you) |
+| 6 | 4D-Lung: repeat sessions (another 62 sessions, about 36 GB) for within-patient variability; anatomy-only predictor of tumor range against mean and location baselines on the 19 usable baselines (a 10 mm endpoint has only 1 positive here, so use the continuous range) | Your approval to download the repeat sessions; code |
+| 7 | Tumor displacement: physics against location regression on 4D-Lung | Item 6 |
+| 8 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
 
 ## Needs you
 
 | Item | Why |
 |---|---|
-| Choose the abstract: B (what the physics adds, with the program as setup) recommended; see notes/aapm_options_and_plan.md | Sets the next two weeks |
 | Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients | Sets the sample size and whether positives exist in the stored data |
 | Server access or a run of scripts/server_run.sh | Failure rate and timing of the batch runner on many scans |
-| Abstract scope: program and motion explanation (supported) with triage as outlook | Decides what the January 26, 2027 abstract states |
+| Abstract D scope: reword so the static phantom is the main claim and motion is a labeled add-on from 20 paired cases (not done); triage stays an outlook | Decides what the January 26, 2027 abstract states |
 | Permission to show DIR-Lab images; AAPM length and figure rules; co-author review | Abstract submission |
