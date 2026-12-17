@@ -160,6 +160,12 @@
      "item": "Does an earlier 4DCT predict a later session? (13 patients with repeat sessions, plan written in the script before the first run; tracked-range analyses added afterwards)",
      "result": "Tumor SI range from the patient's first session, error against the mean of the other patients: 1.50 and 2.44 mm with contours (planned, 11 patients, 43 sessions; difference -0.94 mm, interval -1.78 to -0.15); 1.85 and 3.41 mm with the tracked range (13 patients, 59 sessions; -1.56 mm, interval -2.91 to -0.14). The range is stable between weekly sessions (ICC 0.79 contours, 0.71 tracked); lung and skin amplitudes are less stable (ICC 0.48 to 0.66). Planned P2 (initial response times the later session's tumor-side base shift) -0.67 mm, interval -1.59 to +0.12; planned P3 (centered trajectory) -0.21 mm, interval -0.60 to +0.23. Tracked range, within patient: follows the session's lung volume and skin amplitude (r +0.34 to +0.45); first session's response times the later lung volume range 1.60 mm. Between 17 baseline patients: tumor height above the lowest lung point -0.87 (error 1.72 against 3.29 mm), amplitude measures none. 100 comparisons, no correction; same patients as the baseline note",
      "evidence": "notes/repeat_4dlung.md; scripts/repeat_prediction_4dlung.py; results/repeat_prediction_4dlung.json"
+    },
+    {
+     "status": "Done",
+     "item": "Check of the image tracker for tumor motion (4D-Lung, 79 sessions; plan in the header of scripts/tumor_track_check_4dlung.py)",
+     "result": "A deformable (B-spline) tracker and the translation tracker agree on the tumor SI range to a median of 0.26 mm (90th percentile 0.93 mm, Spearman 0.98); the one session above 2 mm is the registration failure of patient 118 (20001204). Template size and reference phase change a session's range by a median of 0.09 to 0.14 mm; over five variants the spread of a session's range has median 0.52 mm and 90th percentile 1.53 mm (six sessions above 2 mm: three of patient 118, three of patient 110). Against gold markers (7 baseline patients) every variant differs from the SI trajectory of the markers by 0.51 to 0.54 mm RMS, the clinic contours by 1.12 mm. How the copied contours were made: in all 17 sessions with unmoving contours the phase 0 contour is attached unchanged to the other phases (15 of 17 identical to 0.0 mm in slice position, area and centroid); the tracker finds 3.9 to 14.6 mm in 11 of them and 0.1 to 0.7 mm in the 6 of patient 112; 13 sessions looked at in the CT agree. The first tracker's reference phase (50 percent in 74 of 79 sessions) was the cause of its failed registration; with phase 0 it is 7.0 mm. The tracked-range results of the repeat analysis re-run with five tracker variants: tumor height between patients (Spearman -0.85 to -0.87), response times later lung volume range (-1.60 to -1.84 mm), within-patient link to lung volume and skin amplitude hold; the persistence interval (-1.38 to -1.60 mm; includes zero with three variants), the skin-based response model and the line on tumor height do not hold in every variant. T2b (17 sessions) and T2a0 (30 sessions) were not run on all sessions.",
+     "evidence": "notes/tracker_check_4dlung.md; results/tumor_track_check_4dlung.json (not tracked)"
     }
    ]
   },
@@ -193,8 +199,8 @@
     },
     {
      "order": "5",
-     "item": "Check the tracker beyond 7 baseline patients (a second method, such as deformable registration, and a look at the 16 copy sessions, patient 109 and the session with a failed registration), and find out how the repeat-session contours were made",
-     "needs": "Code; time to look at images"
+     "item": "Tracker: a reference for sessions without markers (the 17 sessions with copied contours have none), the tracker on tumors attached to the mediastinum or chest wall, the sessions still unresolved (patient 110, 90794490 and 99144676; patient 118), a median over tracker settings as the outcome, and the same analysis with the deformable tracker on all sessions at phase 0 and in the second setting",
+     "needs": "Code; a second cohort or manual landmarks for an independent reference"
     },
     {
      "order": "6",

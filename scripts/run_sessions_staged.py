@@ -1,8 +1,10 @@
 """Run the per-session 4D-Lung jobs on sessions that sit on a slow disk, through a small staging area on a fast disk: copy a batch of sessions (about 0.6 GB each), run the jobs on the copy, delete the copy, continue.
 
-Usage: python -I scripts/run_sessions_staged.py SRC_ROOT STAGE_ROOT [workers] [sessions_per_batch] [tasks] [min_free_GB]
-SRC_ROOT/<patient>_<id>/<study>/{CT_*,RTSTRUCT_*}. STAGE_ROOT must be a short path (full file paths must stay below 260 characters), for example C:/ct4d_stage.
-tasks: comma-separated subset of features, reader, tracker (default features,reader):
+Usage: python -I scripts/run_sessions_staged.py SRC_ROOT STAGE_ROOT [workers] [sessions_per_batch] [tasks] [min_free_GB] [first]
+SRC_ROOT/<patient>_<id>/<study>/{CT_*,RTSTRUCT_*} (several roots may be given, separated by commas). STAGE_ROOT must be a short path (full file paths must stay below 260 characters), for example C:/ct4d_stage.
+first: comma-separated patient numbers whose sessions are processed before all others.
+tasks: comma-separated subset of features, reader, tracker, roi (default features,reader):
+  roi       tumor_roi_4dlung.one -> results/tumor_roi_4dlung/<patient dir>_<study8>.npz and .json (crop of the 10 phase CTs around the tumor, for checks of the tracker)
   features  skin_volume_extract_4dlung_sessions.job, 10 phase scans per session -> results/skin_volume_4dlung_repeat/feat_<patient>_<study8>_<k>.npz
   reader    fourdlung_batch.one -> results/fourdlung/<patient dir>_<study8>.json (tumor and lung contours)
   tracker   tumor_track_4dlung.one -> results/tumor_track_4dlung/<patient dir>_<study8>.json (tumor tracked in the images)
@@ -15,14 +17,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import skin_volume_extract_4dlung_sessions as FE
 import fourdlung_batch as RB
 import tumor_track_4dlung as TT
+import tumor_roi_4dlung as TR
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-FEAT = "results/skin_volume_4dlung_repeat"; TRACK = "results/tumor_track_4dlung"
+FEAT = "results/skin_volume_4dlung_repeat"; TRACK = "results/tumor_track_4dlung"; ROI = "results/tumor_roi_4dlung"
 
 
-def plan(src_root, tasks):
+def plan(src_root, tasks, first=()):
     rows = []
-    for sdir in sorted(glob.glob(os.path.join(src_root, "*", "*"))):
+    for sdir in sorted(g for root in src_root.split(",") for g in glob.glob(os.path.join(root, "*", "*"))):        # SRC_ROOT may be several roots separated by commas
         if not os.path.isdir(sdir): continue
         pid_dir = os.path.basename(os.path.dirname(sdir)); study = os.path.basename(sdir); pid = pid_dir.split("_")[0]; sid = f"{pid}_{study[-8:]}"; need = []; prio = 2
         if "features" in tasks and not all(os.path.exists(f"{FEAT}/feat_{sid}_{k}.npz") for k in range(10)): need.append("features")
@@ -33,7 +36,9 @@ def plan(src_root, tasks):
             if r.get("error") is not None and "reader" in tasks: os.remove(rj); r = None
         if r is None and "reader" in tasks: need.append("reader")
         if "tracker" in tasks and not os.path.exists(f"{TRACK}/{pid_dir}_{study[-8:]}.json"): need.append("tracker")
+        if "roi" in tasks and not os.path.exists(f"{ROI}/{pid_dir}_{study[-8:]}.json"): need.append("roi")
         prio = 0 if r is None else (1 if (r.get("Tumor") and max(r["Tumor"]["range_xyz_mm"]) >= 0.1) else 2)
+        if pid in first: prio = -1                                  # the patients named in `first` go before everything else
         if not need: continue
         if r is not None and len(r.get("phases", [])) == 0: print(f"not processed {sid}: its contour file lists no labeled phases (no phase percent in the series descriptions)", flush=True); continue      # patient 103, sessions 1 and 3
         rows.append(dict(pid_dir=pid_dir, study=study, src=sdir, sid=sid, need=need, prio=prio))
@@ -82,6 +87,7 @@ def run_batch(batch, stage_root, workers, log):
                     for k, s in zip(ks, S_): futs[ex.submit(FE.job, (r["sid"], k, s[1], FEAT))] = (r["sid"], "features")
             if "reader" in r["need"]: futs[ex.submit(RB.one, sd)] = (r["sid"], "reader")
             if "tracker" in r["need"]: futs[ex.submit(TT.one, (sd, TRACK))] = (r["sid"], "tracker")
+            if "roi" in r["need"]: futs[ex.submit(TR.one, (sd, ROI))] = (r["sid"], "roi")
         for f in as_completed(futs):
             try: f.result()
             except Exception as e: log(f"FAILED {futs[f]}: {type(e).__name__}: {str(e)[:150]}")
@@ -89,13 +95,14 @@ def run_batch(batch, stage_root, workers, log):
 
 if __name__ == "__main__":
     src, stage = sys.argv[1], sys.argv[2]; workers = int(sys.argv[3]) if len(sys.argv) > 3 else 2; bn = int(sys.argv[4]) if len(sys.argv) > 4 else 8
-    tasks = (sys.argv[5] if len(sys.argv) > 5 else "features,reader").split(","); min_free = float(sys.argv[6]) if len(sys.argv) > 6 else 25.0
+    tasks = (sys.argv[5] if len(sys.argv) > 5 else "features,reader").split(","); min_free = float(sys.argv[6]) if len(sys.argv) > 6 else 25.0; first = set(sys.argv[7].split(",")) if len(sys.argv) > 7 else set()
     os.makedirs(stage, exist_ok=True); os.makedirs(FEAT, exist_ok=True); os.makedirs("results/fourdlung", exist_ok=True)
     if "tracker" in tasks: os.makedirs(TRACK, exist_ok=True)
+    if "roi" in tasks: os.makedirs(ROI, exist_ok=True)
     t0 = time.time(); log = lambda m: print(f"[{time.time() - t0:6.0f} s] {m}", flush=True)
-    rows = plan(src, tasks)
+    rows = plan(src, tasks, first)
     batches = [rows[i:i + bn] for i in range(0, len(rows), bn)]
-    log(f"{len(rows)} sessions in {len(batches)} batches of {bn} sessions (about 0.6 GB each); tasks {tasks}; priorities {[sum(r['prio'] == p for r in rows) for p in (0, 1, 2)]} (unread, moving, copy)")
+    log(f"{len(rows)} sessions in {len(batches)} batches of {bn} sessions (about 0.6 GB each); tasks {tasks}; priorities {[sum(r['prio'] == p for r in rows) for p in (-1, 0, 1, 2)]} (named first, unread, moving, copy)")
     if not batches: sys.exit(0)
     copy_batch(batches[0], stage, min_free, log)
     for i, b in enumerate(batches):

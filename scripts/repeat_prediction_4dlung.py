@@ -1,6 +1,7 @@
 """Does the 4DCT of one session predict the 4DCT of a later session of the same patient? TCIA 4D-Lung, patients with more than one 4DCT session.
 
-Usage: python -I scripts/repeat_prediction_4dlung.py BASELINE_DIR REPEAT_DIR        writes results/repeat_prediction_4dlung.json and results/repeat_prediction_4dlung.png
+Usage: python -I scripts/repeat_prediction_4dlung.py BASELINE_DIR REPEAT_DIR [TRACK_DIR] [TAG]        writes results/repeat_prediction_4dlung.json and results/repeat_prediction_4dlung.png
+TRACK_DIR: folder of the image tracker's per-session files (default results/tumor_track_4dlung; results/tumor_track2_4dlung holds the deformable tracker's); TAG: suffix of the output file names (default none), so that a run with another tracker does not overwrite the first.
 BASELINE_DIR and REPEAT_DIR hold <patient>_<id>/<study>/CT_<series>/*.dcm (only headers are read: study date and time, slice positions).
 Inputs: results/skin_volume_4dlung.json and results/skin_volume_4dlung_repeat.json (scripts/skin_volume_test.py), results/skin_volume_4dlung[_repeat]/feat_*.npz (skin_volume_extract_4dlung[_sessions].py),
 results/fourdlung/*.json (scripts/fourdlung_batch.py: tumor contours of every session).
@@ -44,6 +45,7 @@ import sys, os, re, glob, json, numpy as np, pydicom
 from scipy.stats import rankdata
 
 BASE, REP = sys.argv[1], sys.argv[2]; FB = "results/skin_volume_4dlung"; FR = "results/skin_volume_4dlung_repeat"
+TRACK_DIR = sys.argv[3] if len(sys.argv) > 3 else "results/tumor_track_4dlung"; TAG = sys.argv[4] if len(sys.argv) > 4 else ""      # the image tracker whose files are read, and a suffix for the output files (the planned and the contour-based results do not depend on either)
 SVB = json.load(open(FB + ".json"))["per_case"]; SVR = json.load(open(FR + ".json"))["per_case"]; CNT = dict(comparisons=0, correlations=0)
 NONREF = [i for i in range(10) if i != 5]; TRACK_QC = 0.4      # image-tracked sessions are used when the mean absolute final correlation over the 9 registrations is at least this (chosen after the correlations of two test sessions, 110 and 114 of the baseline, had been seen: 0.47 to 0.91 per phase; before the analysis read any tracked result)
 
@@ -101,7 +103,7 @@ for root, role in ((BASE, "baseline"), (REP, "repeat")):
                  tvol=float(np.mean([tum["volume_ml_min"], tum["volume_ml_max"]])) if tp else None, Ci=None, Cc=None, D=None, side=None, offset_mm=None, Ci_curve=None, diaphragm_valid=dia, tumor_valid=tv, tumor_copy=bool(tum) and tum["phases_present"] == 10 and max(tum["range_xyz_mm"]) < 0.1, tumor_phases=tum["phases_present"] if tum else 0)
         if tp and dia:                                           # tumor side and height need only the position, which a contour that does not move still gives
             xt = float(np.mean(T_all[:, 0])) - x0; left = xt > xc; r.update(side="left" if left else "right", offset_mm=xt - xc, Ci=ptp(cur["left" if left else "right"]), Cc=ptp(cur["right" if left else "left"]), D=sv["lowest_lung_point_z_mm"] - (top - float(np.mean(T_all[:, 2]))), Ci_curve=cur["left" if left else "right"])
-        tf = glob.glob(f"results/tumor_track_4dlung/{pid}_*_{study[-8:]}.json"); tr = json.load(open(tf[0])) if tf else None; r.update(yi=None, yi3=None, Ti=None, track_quality=None, track_min_phase_correlation=None, yi_s=None, Ti_s=None)       # tumor tracked in the images (scripts/tumor_track_4dlung.py)
+        tf = glob.glob(f"{TRACK_DIR}/{pid}_*_{study[-8:]}.json"); tr = json.load(open(tf[0])) if tf else None; r.update(yi=None, yi3=None, Ti=None, track_quality=None, track_min_phase_correlation=None, yi_s=None, Ti_s=None)       # tumor tracked in the images (scripts/tumor_track_4dlung.py)
         if tr and tr.get("error") is None:
             Dd = np.array([tr["phases"][str(int(round(p)))]["displacement_mm"] for p in pp], float); qc = float(np.mean([abs(tr["phases"][str(int(round(p)))]["correlation"]) for p in pp if tr["phases"][str(int(round(p)))]["correlation"] is not None]))
             qmin = float(min(abs(tr["phases"][str(int(round(p)))]["correlation"]) for p in pp if tr["phases"][str(int(round(p)))]["correlation"] is not None)); r.update(track_quality=qc, track_min_phase_correlation=qmin, yi_s=None, Ti_s=None)
@@ -356,7 +358,8 @@ if mk:
 EXP["image_tracked_tumor_motion"] = IMG
 RES["exploratory"] = EXP; RES["number_of_comparisons_computed"] = CNT["comparisons"]; RES["number_of_correlations_computed"] = CNT["correlations"]
 for k, v in EXP.items(): print(k, json.dumps(v, default=str)[:3000], flush=True)
-json.dump(RES, open("results/repeat_prediction_4dlung.json", "w"), indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+RES["tracker_directory"] = TRACK_DIR
+json.dump(RES, open(f"results/repeat_prediction_4dlung{TAG}.json", "w"), indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
 
 # ---------------------------------------------------------------- figure of measured numbers
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -387,7 +390,7 @@ w = EXP["within_patient_association_with_y"].get("Ci"); a.axhline(0, color="#999
 a.set_title(f"within patient: r = {w['within_patient_pearson']:+.2f}, {w['patients']} patients, {w['sessions']} sessions" if w else "within patient", fontsize=10)
 for a in ax: a.spines[["top", "right"]].set_visible(False)
 h = [plt.Line2D([], [], marker="o", ls="", color=col[p], label=p, ms=4) for p in pids if len(BYP[p]) > 1]; fig.legend(handles=h, loc="lower center", ncol=len(h), fontsize=7, frameon=False)
-fig.tight_layout(rect=(0, 0.04, 1, 1)); fig.savefig("results/repeat_prediction_4dlung.png", dpi=110)
+fig.tight_layout(rect=(0, 0.04, 1, 1)); fig.savefig(f"results/repeat_prediction_4dlung{TAG}.png", dpi=110)
 
 # ---------------------------------------------------------------- figure of the image-tracked tumor motion (measured numbers only)
 if IMG["sessions_tracked_and_used"] >= 4:
@@ -409,4 +412,4 @@ if IMG["sessions_tracked_and_used"] >= 4:
         if len(v) > 1: a.plot(range(1, len(v) + 1), [R[s]["yi"] for s in v], "-o", ms=3, lw=0.9, color=col[p]); a.annotate(p, (len(v), R[v[-1]]["yi"]), fontsize=7, xytext=(3, 0), textcoords="offset points")
     a.set_xlabel("session number (by date)"); a.set_ylabel("tumor SI range tracked in the images (mm)"); a.set_title("tracked tumor SI range by session (all sessions)", fontsize=10)
     for a in ax: a.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout(); fig.savefig("results/repeat_prediction_4dlung_tracker.png", dpi=110)
+    fig.tight_layout(); fig.savefig(f"results/repeat_prediction_4dlung_tracker{TAG}.png", dpi=110)
