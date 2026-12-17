@@ -32,6 +32,7 @@ A routine thoracic CT can be converted to a phantom with exact labels, materials
 | Landmark errors 22.8, 5.8, 2.3, 6.8 mm | results/fem_copd_NN.json, results/fem_d4_caseNN.json |
 | WEPL 1.20 mm | second tool's result, not rerun; see notes/status.json |
 | Timing, success rate, fidelity over [N] scans | to come from results/batch_* of the server run |
+| Tumor range against skin and lung-volume measures, 19 4D-Lung patients: Spearman +0.14, −0.14, +0.51 (n 16); leave-one-out error 2.39 mm for the mean of the others; tumor-side base shift +0.62 (exploratory) | results/tumor_range_4dlung.json; notes/tumor_range_4dlung.md |
 | Pilot batch, 20 4D-Lung baseline scans: 19 of 20 completed on the first pass, 20 of 20 after one fix; median 444 s per scan (first-pass 19) | run folder `C:\Users\david\Documents\Thomas-lab\ct-to-code-run\out` (`summary.csv`, `scans/*/status.json`); not under version control |
 
 ## Pilot batch run (December 16, 2026): 20 4D-Lung baseline scans on a laptop
@@ -67,3 +68,13 @@ Generator: mean displacement field of the other cases in the dataset plus draws 
 | Percent of lung voxels with J <= 0 in draws (mean field: 0) | 0.04 | 0.03 |
 
 Reading: draws are as plausible as another patient's real field by landmark error, are smooth and rarely fold, and have an amplitude spread that includes each patient's own (own amplitude falls at the 58th and 40th percentile of the draws, median over cases). They do not predict the patient's own motion (the mean field is better than a random draw). On COPDgene the 5-mode family fitted to the patient's own landmarks still leaves 6.9 mm, so nine training cases do not span the real motion; on 4DCT it reaches 2.7 mm against 2.3 mm for the real field. Not tested: whether draws are distinguishable from real fields in spatial detail, intermediate phases, any tumor.
+
+## Tumor range against skin and lung-volume measures (December 16, 2026; scripts/tumor_range_vs_skin_lung.py, note tumor_range_4dlung.md, results/tumor_range_4dlung.json, gitignored)
+
+19 4D-Lung baseline patients (112 left out, its tumor contours are copies); outcome: peak-to-peak range of the tumor centroid along z over the 10 phases (median 4.5 mm; 1 patient at 10 mm or more). Predictors were measured on the same 4DCT by this repository's segmentation; the plan was written in the script before the first run.
+
+- Spearman correlation with the tumor SI range: lung volume range +0.14 (n 19, p 0.58), swept volume of the front skin −0.14 (n 19, p 0.56), lung base shift +0.51 (n 16, p 0.045, not below 0.017, the threshold for the three planned comparisons).
+- Leave one patient out, mean absolute error of the range: 2.39 mm for the mean of the other patients (16 patients); no model with these predictors, alone or with the tumor height above the lung base, was better than that by more than 0.14 mm, and every interval of the difference includes zero.
+- Exploratory, added after the planned results were seen: base shift on the tumor's own side +0.62 (p 0.012, uncorrected; 16 patients), error 1.96 mm; the opposite side +0.15.
+- Use in the abstract: do not state that skin or lung-volume amplitude predicts tumor motion. The tumor-side base shift is a lead that needs new patients. The static-phantom claim does not depend on this test.
+- Not checked: tumor lobe and attachment, contours of the two patients with the least tumor motion and large skin motion (109, 119), another cohort, the 62 repeat sessions (not downloaded).

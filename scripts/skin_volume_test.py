@@ -20,12 +20,12 @@ rng = np.random.default_rng(0)
 def load_case(c):
     F = [np.load(f"{R}/feat_{c}_{k}.npz") for k in range(10)]; sp = F[0]["sp"]; V = np.array([float(f["vol_lung_L"] + f["vol_lung_R"]) for f in F])
     ref = int(np.argmin(V)) if os.environ.get("SV_REF") == "argmin" else 5; shift = 5 - ref; F = [F[(i - shift) % 10] for i in range(10)]      # phases rolled so that the reference (end expiration) is index 5
-    V = np.array([float(f["vol_lung_L"] + f["vol_lung_R"]) for f in F]); body = np.array([float(f["vol_body"]) for f in F])
+    V = np.array([float(f["vol_lung_L"] + f["vol_lung_R"]) for f in F]); body = np.array([float(f["vol_body"]) for f in F]); ph = [float(f["phase_percent"]) if "phase_percent" in f.files else None for f in F]      # phase label of each rolled index (4D-Lung files only)
     ya = np.stack([f["hy_ant"] for f in F]).astype(float); yp = np.stack([f["hy_post"] for f in F]).astype(float); zb = np.stack([f["zb"] for f in F]).astype(float); rl = np.stack([f["run_len"] for f in F]).astype(float)
     dz, dy_, dx = sp; nz, nx = ya.shape[1:]; xmm = np.arange(nx) * dx; xc = float(np.mean([f["lung_centroid"][2] for f in F])); sel = np.abs(xmm - xc) <= W
     zmm = np.arange(nz) * dz; zlows = [float(np.nanpercentile(zb[k][rl[k] >= 50.0], 99)) for k in range(10)]; zlow = zlows[5]; v = zlow - zmm                                   # height above the lowest lung point at T50 (mm)
     A = ya[:, :, sel]; valid = np.isfinite(A).all(0); dyv = np.where(valid[None], A[5][None] - A, np.nan); Pp = yp[:, :, sel]; validp = np.isfinite(Pp).all(0); dyp = np.where(validp[None], Pp - Pp[5][None], np.nan)
-    return dict(c=c, ref=ref, sp=sp, bodyx=[float(np.mean([f["body_x"][0] for f in F])), float(np.mean([f["body_x"][1] for f in F]))], nx=nx, V=V, dV=V - V[5], body=body, dBody=body - body[5], dy=dyv, dyp=dyp, valid=valid, validp=validp, xrel=(xmm - xc)[sel], zmm=zmm, v=v, zb=zb, zlow=zlow, dx=dx, dz=dz, dyy=dy_, rl=rl, zlows=zlows)
+    return dict(c=c, ref=ref, sp=sp, bodyx=[float(np.mean([f["body_x"][0] for f in F])), float(np.mean([f["body_x"][1] for f in F]))], nx=nx, V=V, dV=V - V[5], body=body, dBody=body - body[5], dy=dyv, dyp=dyp, valid=valid, validp=validp, xrel=(xmm - xc)[sel], zmm=zmm, v=v, zb=zb, zlow=zlow, dx=dx, dz=dz, dyy=dy_, rl=rl, zlows=zlows, phase_pct=ph)
 
 
 def vol(dy, d, region=None):
@@ -41,11 +41,12 @@ def through_origin(x, y):
 
 def diaphragm(d):
     """Volume swept by the lung base between T50 and phase k (mL): columns whose lung run is at least 50 mm long and whose T50 base lies within 100 mm of the lowest base, base shift at most 30 mm (larger shifts are segmentation errors)."""
-    z5 = d["zb"][5]; near = (z5 >= d["zlow"] - 100.0) & (d["rl"][5] >= 50.0); out = np.zeros(10)
+    z5 = d["zb"][5]; near = (z5 >= d["zlow"] - 100.0) & (d["rl"][5] >= 50.0); out = np.zeros(10); dzm = np.full(10, np.nan)
     for k in range(10):
         dz_ = d["zb"][k] - z5; m = near & np.isfinite(dz_) & (d["rl"][k] >= 50.0) & (np.abs(dz_) <= 30.0); out[k] = float(np.sum(dz_[m]) * d["dx"] * d["dyy"] / 1000.0)
+        if m.any(): dzm[k] = float(np.mean(dz_[m]))                                                                          # mean shift of the lung base over the columns used (mm, inferior positive), per phase
     m0 = near & np.isfinite(d["zb"][0] - z5) & (d["rl"][0] >= 50.0) & (np.abs(d["zb"][0] - z5) <= 30.0)
-    return out, float(np.mean((d["zb"][0] - z5)[m0]))
+    return out, float(np.mean((d["zb"][0] - z5)[m0])), dzm
 
 
 def corr(a, b):
@@ -62,7 +63,7 @@ D = {c: load_case(c) for c in CASES}; res = dict(settings=dict(band_half_width_m
 # ---------------------------------------------------------------- per case measures
 for c, d in D.items():
     dV = d["dV"]; dVa = vol(d["dy"], d); dVp = vol(d["dyp"], d); lower = (d["v"] <= LOW); dVa_lo = vol(d["dy"], d, lower); dVa_up = vol(d["dy"], d, ~lower)
-    dVa_ab = vol(d["dy"], d, d["v"] < 0.0); dia, dia_amp = diaphragm(d); d.update(dVa_ab=dVa_ab, dVa=dVa, dVa_lo=dVa_lo, dVa_up=dVa_up, dVp=dVp, dia=dia)
+    dVa_ab = vol(d["dy"], d, d["v"] < 0.0); dia, dia_amp, dia_dz = diaphragm(d); d.update(dVa_ab=dVa_ab, dVa=dVa, dVa_lo=dVa_lo, dVa_up=dVa_up, dVp=dVp, dia=dia, dia_dz=dia_dz)
     nz_ = d["zmm"].size; margin = float((nz_ - 1) * d["dz"] - max(d["zlows"])); d["base_margin"] = margin; d["dia_valid"] = margin >= 5.0
     s_a, r2_a = through_origin(dV[K9], dVa[K9]); s_b, r2_b = through_origin(dV[K9], d["dBody"][K9]); s_p, r2_p = through_origin(dV[K9], dVp[K9])
     f_dia, r2_dia = through_origin(dV[K9], dia[K9]); s_lo, _ = through_origin(dVa[K9], dVa_lo[K9])
@@ -71,8 +72,10 @@ for c, d in D.items():
     d.update(type_lo=s_lo, f_dia=f_dia, h_mean=h, slope_a=s_a)
     res["per_case"][c] = dict(lung_volume_T50_mL=round(float(d["V"][5])), lung_volume_range_mL=round(float(d["V"].max() - d["V"].min())), dV_T00_mL=round(float(dV[0]), 1), dVa_T00_mL=round(float(dVa[0]), 1), slope_dVa_per_dV=round(s_a, 3), r2_dVa=round(r2_a, 3),
                               slope_dBody_per_dV=round(s_b, 3), r2_dBody=round(r2_b, 3), slope_dVposterior_per_dV=round(s_p, 3), diaphragm_fraction=round(f_dia, 3), r2_diaphragm=round(r2_dia, 3), diaphragm_dz_T00_mm=round(dia_amp, 2),
-                              lower_fraction_of_front_skin_volume=round(s_lo, 3), abdomen_fraction_of_front_skin_volume=round(through_origin(dVa[K9], dVa_ab[K9])[0], 3), front_skin_volume_below_lowest_lung_point_mL_T00=round(float(dVa_ab[0]), 1), height_of_skin_volume_change_mm=round(h, 1), lung_base_margin_to_scan_end_mm=round(margin, 1), diaphragm_measure_valid=bool(d["dia_valid"]), front_valid_pixels=int(d["valid"].sum()), full_field_of_view=bool(d["bodyx"][0] > 2 * d["dx"] and d["bodyx"][1] < (d["nx"] - 3) * d["dx"]), reference_phase_index_in_file=d["ref"])
-    print(c, res["per_case"][c], flush=True)
+                              lower_fraction_of_front_skin_volume=round(s_lo, 3), abdomen_fraction_of_front_skin_volume=round(through_origin(dVa[K9], dVa_ab[K9])[0], 3), front_skin_volume_below_lowest_lung_point_mL_T00=round(float(dVa_ab[0]), 1), height_of_skin_volume_change_mm=round(h, 1), lung_base_margin_to_scan_end_mm=round(margin, 1), diaphragm_measure_valid=bool(d["dia_valid"]), front_valid_pixels=int(d["valid"].sum()), full_field_of_view=bool(d["bodyx"][0] > 2 * d["dx"] and d["bodyx"][1] < (d["nx"] - 3) * d["dx"]), reference_phase_index_in_file=d["ref"],
+                              phase_percent_by_index=d["phase_pct"], lung_volume_by_phase_mL=[round(float(x), 1) for x in d["V"]], front_skin_swept_volume_by_phase_mL=[round(float(x), 1) for x in dVa], front_skin_swept_volume_below_lowest_lung_point_by_phase_mL=[round(float(x), 1) for x in dVa_ab],
+                              mean_front_skin_motion_by_phase_mm=[round(float(np.nanmean(d["dy"][k])), 3) for k in range(10)], diaphragm_swept_volume_by_phase_mL=[round(float(x), 1) for x in dia], diaphragm_mean_base_shift_by_phase_mm=[None if np.isnan(x) else round(float(x), 2) for x in dia_dz], lowest_lung_point_z_mm=round(float(d["zlow"]), 1))
+    print(c, {k: v for k, v in res["per_case"][c].items() if not isinstance(v, list)}, flush=True)
 # ---------------------------------------------------------------- T1 proxy
 sl = np.array([res["per_case"][c]["slope_dVa_per_dV"] for c in CASES]); pred_err = []; rng_dV = []
 for c in CASES:
