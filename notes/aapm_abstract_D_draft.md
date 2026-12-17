@@ -33,6 +33,7 @@ A routine thoracic CT can be converted to a phantom with exact labels, materials
 | WEPL 1.20 mm | second tool's result, not rerun; see notes/status.json |
 | Timing, success rate, fidelity over [N] scans | to come from results/batch_* of the server run |
 | Tumor range against skin and lung-volume measures, 19 4D-Lung patients: Spearman +0.14, −0.14, +0.51 (n 16); leave-one-out error 2.39 mm for the mean of the others; tumor-side base shift +0.62 (exploratory) | results/tumor_range_4dlung.json; notes/tumor_range_4dlung.md |
+| Repeat 4DCT sessions (13 patients, 80 sessions): tumor SI range from an earlier session 1.50 mm against 2.44 mm for the mean of the other patients (clinic contours, 11 patients, 43 sessions); 1.85 against 3.41 mm with the range tracked in the images (13 patients, 59 sessions; exploratory); tracker 0.67 mm and contours 1.32 mm from gold markers (7 patients) | results/repeat_prediction_4dlung.json; notes/repeat_4dlung.md |
 | Pilot batch, 20 4D-Lung baseline scans: 19 of 20 completed on the first pass, 20 of 20 after one fix; median 444 s per scan (first-pass 19) | run folder `C:\Users\david\Documents\Thomas-lab\ct-to-code-run\out` (`summary.csv`, `scans/*/status.json`); not under version control |
 
 ## Pilot batch run (December 16, 2026): 20 4D-Lung baseline scans on a laptop
@@ -78,3 +79,14 @@ Reading: draws are as plausible as another patient's real field by landmark erro
 - Exploratory, added after the planned results were seen: base shift on the tumor's own side +0.62 (p 0.012, uncorrected; 16 patients), error 1.96 mm; the opposite side +0.15.
 - Use in the abstract: do not state that skin or lung-volume amplitude predicts tumor motion. The tumor-side base shift is a lead that needs new patients. The static-phantom claim does not depend on this test.
 - Not checked: tumor lobe and attachment, contours of the two patients with the least tumor motion and large skin motion (109, 119), another cohort, the 62 repeat sessions (not downloaded).
+- Update of December 17: the repeat sessions were downloaded and read. The contours of patient 109 are the same on all phases in all four repeat sessions, and a tracker working on the images finds 11.5 mm for its baseline (contour 0.19 mm). The contour range is therefore not a reliable outcome here; see the next section.
+
+## Repeat 4DCT sessions of 4D-Lung (December 17, 2026; scripts/repeat_prediction_4dlung.py, scripts/tumor_track_4dlung.py, note repeat_4dlung.md, results/repeat_prediction_4dlung.json, gitignored)
+
+62 repeat sessions of 14 patients were downloaded (34.5 GiB) and read; 80 sessions of 20 patients were processed, 13 patients have more than one session.
+
+- Data quality: in 16 of 60 repeat sessions the tumor contour is the same on all 10 phases. Against gold markers (7 baseline patients) the contour range is off by 1.32 mm, a tracker on the images by 0.67 mm.
+- Tumor SI range predicted from the patient's first session (mean absolute error), against the mean of the other patients: 1.50 and 2.44 mm with the contour range (planned comparison; 11 patients, 43 sessions; difference -0.94 mm, interval -1.78 to -0.15); 1.85 and 3.41 mm with the tracked range (exploratory; 13 patients, 59 sessions; -1.56 mm, interval -2.91 to -0.14). The range is stable between weekly sessions (ICC 0.79 with contours, 0.71 tracked); lung and skin amplitudes are less stable (ICC 0.48 to 0.66).
+- Within a patient the tracked range follows the session's lung volume and skin amplitude (r +0.34 to +0.45); with the first session's response and the later session's lung volume range the error is 1.60 mm. Between patients the tracked range follows the tumor height above the lowest lung point (Spearman -0.87, 17 baseline patients), not lung volume or skin amplitude.
+- Use in the abstract: motion stays a labeled add-on. A statement that an earlier 4DCT predicts the tumor range of a later session within about 1.5 to 1.9 mm (against 2.4 to 3.4 mm for the population mean) is supported by 13 patients; the tracked-range results were chosen after the planned analysis and are not corrected for multiplicity. Do not use the contour range as an outcome without the copies removed.
+- Not checked: how the repeat contours were made, the tracker on tumors attached to the chest wall, another cohort, the sessions with a failed registration (118, 20001204).

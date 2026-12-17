@@ -2,6 +2,10 @@
 
 Scripts: `scripts/tumor_range_vs_skin_lung.py` (this test), `scripts/skin_volume_test.py` (per-phase measures; fields were added, no earlier number changed), `scripts/fourdlung_batch.py` (tumor contours). Output: `results/tumor_range_4dlung.json`, `results/tumor_range_4dlung.png`, `results/tumor_range_4dlung_log.txt` (all in the gitignored `results/` folder). Every number below was printed by these runs.
 
+## Update of December 17, 2026
+
+The outcome of this note, the centroid range of the clinic's tumor contours, is a weak measure of tumor motion in these data; read the results below with that in mind. The repeat sessions show that the contours of many sessions are the same on every phase, and against implanted gold markers (7 baseline patients) the contour range is off by 1.32 mm on average while a tumor tracker working on the images is off by 0.67 mm. The tracker gives 11.5 mm for the baseline of patient 109, where the contour range is 0.19 mm, and 12.7 mm for patient 111 (contour 4.6 mm). Repeating the between-patient comparisons of this note on the 20 baseline sessions with the tracked range: lung volume range +0.22, front skin swept volume -0.12, mean skin motion -0.08 (Spearman; no relation, as here); tumor-side lung base shift +0.58 (p 0.016); tumor height above the lowest lung point -0.87 (17 patients, p 0.0001; here -0.34), with a leave-one-patient-out error of 1.72 mm against 3.29 mm for the mean of the others. The statement of this note that skin and lung-volume amplitude carry no information on the tumor range between patients stands for both outcomes. The statement about the tumor height does not. Details, the repeat sessions and the checks are in `notes/repeat_4dlung.md`.
+
 ## Question
 
 Does a breathing amplitude measured from the skin surface, or from the lung volume, on the same 4DCT track how far the tumor moves? A skin-driven phantom and a pre-4DCT triage tool would have to rely on a signal of this kind. Measuring it on the 4DCT itself gives the best case for it, because a surface camera or a free-breathing CT would measure it with more error.

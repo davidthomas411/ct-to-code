@@ -4,6 +4,8 @@ Usage:
   python scripts/fourdlung_fetch.py --list                         one line per 4DCT session (patient, date, size)
   python scripts/fourdlung_fetch.py --plan baseline                what would be downloaded (first 4DCT session with RTSTRUCT per patient), sizes only
   python scripts/fourdlung_fetch.py --get baseline --dest DIR      download (needs permission from the data owner's terms: CC BY 3.0, cite Hugo et al. 2017, doi:10.7937/K9/TCIA.2016.ELN8YGLE)
+  python scripts/fourdlung_fetch.py --plan repeats                 every 4DCT session that is not the baseline session above (the 62 repeat sessions), sizes only
+  python scripts/fourdlung_fetch.py --get repeats --dest DIR       download them (a new, empty DIR, not the baseline folder)
   python scripts/fourdlung_fetch.py --get PATIENT_ID[:N] --dest DIR   the first N sessions (default 1) of one patient
 Selection is made on the IDC index (idc-index package); fan-beam 4DCT series have manufacturer ADAC, the 4D cone-beam series are not selected.
 """
@@ -20,6 +22,7 @@ def sessions(c):
 
 def select(st, what):
     if what == "baseline": r = st[st.has_rtstruct]; return r.groupby("PatientID").head(1)      # first session that has tumor contours (RTSTRUCT)
+    if what == "repeats": b = select(st, "baseline"); return st[~st.StudyInstanceUID.isin(set(b.StudyInstanceUID))]      # every other 4DCT session
     pid, _, n = what.partition(":"); return st[(st.PatientID == pid) & (st.session <= int(n or 1))]
 
 

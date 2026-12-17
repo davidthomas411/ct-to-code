@@ -1,5 +1,5 @@
 {
- "updated": "December 16, 2026",
+ "updated": "December 17, 2026",
  "note": "Numbers are medians over cases of per-case medians unless stated. Evidence files are in results/ (not tracked) or notes/.",
  "sections": [
   {
@@ -146,8 +146,20 @@
     {
      "status": "Mixed",
      "item": "Skin and lung-volume measures against tumor range (4D-Lung, 19 baseline patients, plan written in the script before the first run)",
-     "result": "Spearman with the tumor SI range: lung volume range +0.14 (n 19), front-skin swept volume -0.14 (n 19), lung base shift +0.51 (n 16, p 0.045; the threshold for three planned comparisons is 0.017). Leave one patient out, no model beat the mean of the other patients (2.39 mm) by more than 0.14 mm; every interval of the difference includes zero. The skin and the lung base follow lung volume across patients (+0.84, +0.79) but lung volume does not follow the tumor range. Exploratory, added after the planned results: base shift on the tumor's own side +0.62 (p 0.012, uncorrected; error 1.96 mm); the opposite side +0.15. Not checked: tumor lobe and attachment, the contours of 109 and 119, another cohort",
-     "evidence": "notes/tumor_range_4dlung.md; scripts/tumor_range_vs_skin_lung.py; results/tumor_range_4dlung.json"
+     "result": "Spearman with the tumor SI range: lung volume range +0.14 (n 19), front-skin swept volume -0.14 (n 19), lung base shift +0.51 (n 16, p 0.045; the threshold for three planned comparisons is 0.017). Leave one patient out, no model beat the mean of the other patients (2.39 mm) by more than 0.14 mm; every interval of the difference includes zero. The skin and the lung base follow lung volume across patients (+0.84, +0.79) but lung volume does not follow the tumor range. Exploratory, added after the planned results: base shift on the tumor's own side +0.62 (p 0.012, uncorrected; error 1.96 mm); the opposite side +0.15. Not checked: tumor lobe and attachment, the contours of 109 and 119, another cohort. Update of December 17: the contour range used as the outcome is unreliable (copies; 1.32 mm from gold markers against 0.67 mm for a tracker on the images); with the tracked range the tumor height above the lowest lung point has Spearman -0.87 (17 patients) and the amplitude measures remain unrelated (+0.22, -0.12, -0.08)",
+     "evidence": "notes/tumor_range_4dlung.md; scripts/tumor_range_vs_skin_lung.py; results/tumor_range_4dlung.json; notes/repeat_4dlung.md"
+    },
+    {
+     "status": "Done",
+     "item": "4D-Lung repeat sessions: 62 sessions of 14 patients downloaded (34.5 GiB, IDC copy), read, and the tumor tracked in the images",
+     "result": "620 CT series and 600 contour series, file counts equal the IDC index; 60 of 62 sessions processable (patient 103 sessions 1 and 3 have no phase labels). In 16 of 60 repeat sessions the tumor contour is identical on all phases (patients 109, 112, 110, 114, 108, 111); an image tracker (translation of the tumor region) is within 0.67 mm of gold markers in 7 baseline patients, the contours within 1.32 mm; the tracker agrees with moving contours (Spearman 0.79, 62 sessions). Staged copy through the SSD because the external disk gave 6 to 12 MB/s",
+     "evidence": "scripts/fourdlung_fetch.py, run_sessions_staged.py, skin_volume_extract_4dlung_sessions.py, tumor_track_4dlung.py; notes/repeat_4dlung.md"
+    },
+    {
+     "status": "Mixed",
+     "item": "Does an earlier 4DCT predict a later session? (13 patients with repeat sessions, plan written in the script before the first run; tracked-range analyses added afterwards)",
+     "result": "Tumor SI range from the patient's first session, error against the mean of the other patients: 1.50 and 2.44 mm with contours (planned, 11 patients, 43 sessions; difference -0.94 mm, interval -1.78 to -0.15); 1.85 and 3.41 mm with the tracked range (13 patients, 59 sessions; -1.56 mm, interval -2.91 to -0.14). The range is stable between weekly sessions (ICC 0.79 contours, 0.71 tracked); lung and skin amplitudes are less stable (ICC 0.48 to 0.66). Planned P2 (initial response times the later session's tumor-side base shift) -0.67 mm, interval -1.59 to +0.12; planned P3 (centered trajectory) -0.21 mm, interval -0.60 to +0.23. Tracked range, within patient: follows the session's lung volume and skin amplitude (r +0.34 to +0.45); first session's response times the later lung volume range 1.60 mm. Between 17 baseline patients: tumor height above the lowest lung point -0.87 (error 1.72 against 3.29 mm), amplitude measures none. 100 comparisons, no correction; same patients as the baseline note",
+     "evidence": "notes/repeat_4dlung.md; scripts/repeat_prediction_4dlung.py; results/repeat_prediction_4dlung.json"
     }
    ]
   },
@@ -181,13 +193,13 @@
     },
     {
      "order": "5",
-     "item": "4D-Lung: repeat sessions (another 62 sessions, about 36 GB): check the tumor-side base shift lead (exploratory Spearman +0.62, 16 patients) on the same patients' other sessions, and the within-patient variability of the tumor range. A 10 mm endpoint has 1 positive among the 19 baselines, so use the continuous range",
-     "needs": "Your approval to download the repeat sessions; code"
+     "item": "Check the tracker beyond 7 baseline patients (a second method, such as deformable registration, and a look at the 16 copy sessions, patient 109 and the session with a failed registration), and find out how the repeat-session contours were made",
+     "needs": "Code; time to look at images"
     },
     {
      "order": "6",
-     "item": "Tumor displacement: elastic program driven by the measured base shift per side, against the location regression (the L2 against L1 test of notes/physical_parameters.md section 5). Baselines now measured on 16 patients, leave one out: 2.39 mm (mean), 2.25 mm (both-side base shift with tumor height), 1.96 mm (tumor-side base shift, exploratory)",
-     "needs": "Code (large); the repeat sessions add a within-patient check"
+     "item": "Tumor displacement model for the phantom: response from the static CT (tumor height above the lowest lung point; leave-one-out error 1.72 mm against 3.29 mm at baseline, tracked range) times the amplitude of the session (lung volume, skin; within-patient r +0.34 to +0.45); then the elastic program driven by the measured base shift (L2 against L1 of notes/physical_parameters.md section 5). Contour-range baselines of the earlier test were 2.39, 2.25 and 1.96 mm and should be redone with the tracked range",
+     "needs": "Code (large); a second cohort for a test that does not reuse these 13 patients"
     },
     {
      "order": "7",
