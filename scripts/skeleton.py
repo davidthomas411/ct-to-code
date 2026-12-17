@@ -47,6 +47,7 @@ def rib_sections(mask, spacing, spine_pt, step=3.0):
         if np.linalg.norm(p[0] - spine_pt) > np.linalg.norm(p[-1] - spine_pt): p = p[::-1]
         pieces.append(p)
     pieces.sort(key=lambda p: np.linalg.norm(p[0] - spine_pt)); path = smooth_resample(np.vstack(pieces), step, sigma=3.0)
+    if len(path) < 2: raise ValueError("rib centerline has fewer than 2 sections (mask too small or fragmented)")      # a compact blob skeletonizes to one point
     if np.linalg.norm(path[0] - spine_pt) > np.linalg.norm(path[-1] - spine_pt): path = path[::-1]
     vox = np.argwhere(mask) * sp; tree = cKDTree(path); _, k = tree.query(vox); t, n1, n2 = _frames(path); out = np.zeros((len(path), 6)); out[:, :3] = path
     for i in range(len(path)):

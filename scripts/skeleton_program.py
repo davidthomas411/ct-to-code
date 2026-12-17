@@ -34,7 +34,9 @@ def build(phase):
         for i in range(1, 13):
             m = ld(f"rib_{side}_{i}"); vn = f"T{i}"
             if m is None or m.sum() < 100 or vn not in V: continue
-            sec = rib_sections(m, SP, V[vn]["cen"]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(sec[:, :3], axis=0), axis=1))]; k = max(2, int(np.searchsorted(s, 25.0)))
+            try: sec = rib_sections(m, SP, V[vn]["cen"])
+            except (ValueError, IndexError) as e: print(f"rib_{side}_{i} left out: {e}", flush=True); continue          # a fragment too small to give a centerline; the feature vector holds NaN for it
+            s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(sec[:, :3], axis=0), axis=1))]; k = max(2, int(np.searchsorted(s, 25.0)))
             ax = sec[min(k, len(sec) - 1), :3] - sec[0, :3]; ax /= np.linalg.norm(ax)
             ribs[(side, i)] = dict(mask=m, sec=sec, joint=sec[0, :3].copy(), axis=ax, parent=vn)
     cart = ld("costal_cartilages"); stn = ld("sternum"); front = (cart if cart is not None else 0) | (stn if stn is not None else 0)

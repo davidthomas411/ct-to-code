@@ -25,30 +25,28 @@ Updated December 16, 2026. Numbers are medians over cases of per-case medians un
 | Negative | Step 2: anatomy plus physics without a driver (4DCT, leave one case out) | Mean field 3.45 mm; elastic lung under the atlas normal motion 5.09; under the full atlas boundary motion 3.30 (0.15 mm gain). Best single amplitude scale per case ranges 0.3 to 1.6; with it known exactly the error is 2.90 mm | notes/physical_parameters.md section 10; results/lung_predict_atlasfem_d4.json |
 | Negative | Amplitude of the mean motion from exhale-scan anatomy (4DCT, leave one case out) | Lung volume, height, depth, width: correlations with the best amplitude factor +0.17, +0.06, +0.31, +0.45; held-out error 3.44 to 3.84 mm against 3.45 unscaled. No size number predicts the amplitude (10 cases) | notes/physical_parameters.md section 11 |
 | Reviewed | agy 4DCT viewer (3-up real, build-up, rendered; residual; scorecard) | Helpful for explaining the representation to people; see notes/agy_viewer_review.md for what to change before it is used as evidence. Change list for agy committed as notes/for_agy.md (agy gets it by pulling main) | notes/agy_viewer_review.md |
-
-## In progress
-
-| Status | Item | Detail |
-|---|---|---|
-
+| Done | Skin shape against lung volume and type (after Tsoli et al. 2014), DIR-Lab 4DCT 10 cases x 10 phases and 4D-Lung 20 patients x 10 phases | DIR-Lab: front skin motion is linear in lung volume within a patient (R2 0.88 per pixel, leave one phase out; 0.98 for the swept volume) but carries a median 13% of the lung volume change (slope 0.014 to 0.237); one slope for all patients errs 32% of range, the patient's own 11%. 4D-Lung: R2 0.83 per pixel, slope median 0.152 (-0.08 to 0.35); one slope errs 47% of range, the patient's own 15% (8% in the 13 patients with a clear signal); in 5 of 20 patients the front skin does not track lung volume (slope below 0.03). The slope rises with how much abdomen the scan includes (r 0.47, permutation p 0.03, 20 patients); in the 4 scans that include the upper abdomen, 25% to 42% of the front-skin volume change lies below the lowest lung point. Front-skin slope falls as the segmentation diaphragm fraction rises in both sets (-0.70, n 9; -0.52, n 17); the other type correlations are not stable. Skin numbers did not beat the mean field for internal motion on DIR-Lab (3.75 to 3.99 against 3.45 mm); not testable on 4D-Lung (no landmarks) | notes/skin_volume_test.md; results/skin_volume.json, results/skin_volume_4dlung.json, results/skin_volume_internal.json |
+| Done | Batch runner on the 20 4D-Lung baseline sessions (50% phase), laptop, WSL, TotalSegmentator on one RTX 4060 | 19 of 20 completed on the first pass; scan 109 failed in the skeleton stage (right 12th rib mask is a 144-voxel blob), fixed in commit f97f392 (the rib is left out), then 20 of 20. Median 444 s per scan over the 19 first-pass scans (mean 457 s), 2 scans in parallel with another job competing; 1.3 h wall for 20 scans. Missing parts: at least one rib in 11 scans (mean 5.0% of ribs), a vertebra in 2 scans, none for skin, lungs, vessels or materials. Fidelity (Dice, R2, WEPL) was not scored on these scans | notes/aapm_abstract_D_draft.md (pilot batch section); run folder C:\Users\david\Documents\Thomas-lab\ct-to-code-run\out (summary.csv) |
+| Decided | AAPM abstract direction: option D, patient-derived phantoms at scale (B, what the physics adds, is the fallback) | Draft with brackets for the server-run numbers; motion is a separate add-on from 20 paired cases | notes/aapm_abstract_D_draft.md |
+| Mixed | Skin and lung-volume measures against tumor range (4D-Lung, 19 baseline patients, plan written in the script before the first run) | Spearman with the tumor SI range: lung volume range +0.14 (n 19), front-skin swept volume -0.14 (n 19), lung base shift +0.51 (n 16, p 0.045; the threshold for three planned comparisons is 0.017). Leave one patient out, no model beat the mean of the other patients (2.39 mm) by more than 0.14 mm; every interval of the difference includes zero. The skin and the lung base follow lung volume across patients (+0.84, +0.79) but lung volume does not follow the tumor range. Exploratory, added after the planned results: base shift on the tumor's own side +0.62 (p 0.012, uncorrected; error 1.96 mm); the opposite side +0.15. Not checked: tumor lobe and attachment, the contours of 109 and 119, another cohort | notes/tumor_range_4dlung.md; scripts/tumor_range_vs_skin_lung.py; results/tumor_range_4dlung.json |
 
 ## Next
 
 | Order | Item | Needs |
 |---|---|---|
-| 1 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
-| 2 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
-| 3 | 100-scan batch run for failure rate and timing | GPU server access (you) |
-| 4 | 4D-Lung: repeat sessions (another 62 sessions, about 36 GB) for within-patient variability; anatomy-only predictor of tumor range against mean and location baselines on the 19 usable baselines (a 10 mm endpoint has only 1 positive here, so use the continuous range) | Your approval to download the repeat sessions; code |
-| 5 | Tumor displacement: physics against location regression on 4D-Lung | Item 5 |
-| 6 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
+| 1 | Score fidelity over the 20 pilot programs: Dice per structure, redrawn-CT R2, WEPL (the runner records completion and timing only) | Code only |
+| 2 | Test whether the heterogeneous elastic model's advantage over TPS-ICP survives with n and the ICP smoothing fixed in advance (needs held-out data; 4DCT says it does not carry over) | Code only |
+| 3 | Add vessel and fissure constraints to the non-physical competitor, to compare with the vessel-matching pipeline | Code only |
+| 4 | 100-scan batch run for failure rate and timing | GPU server access (you) |
+| 5 | 4D-Lung: repeat sessions (another 62 sessions, about 36 GB): check the tumor-side base shift lead (exploratory Spearman +0.62, 16 patients) on the same patients' other sessions, and the within-patient variability of the tumor range. A 10 mm endpoint has 1 positive among the 19 baselines, so use the continuous range | Your approval to download the repeat sessions; code |
+| 6 | Tumor displacement: elastic program driven by the measured base shift per side, against the location regression (the L2 against L1 test of notes/physical_parameters.md section 5). Baselines now measured on 16 patients, leave one out: 2.39 mm (mean), 2.25 mm (both-side base shift with tumor height), 1.96 mm (tumor-side base shift, exploratory) | Code (large); the repeat sessions add a within-patient check |
+| 7 | Fix case 10 skeleton failure; sample and check phantoms from the population model | Code only |
 
 ## Needs you
 
 | Item | Why |
 |---|---|
-| Choose the abstract: B (what the physics adds, with the program as setup) recommended; see notes/aapm_options_and_plan.md | Sets the next two weeks |
 | Clinic counts: 4DCT patients, contours, repeats, rate above 10 mm; which 4DCT is stored for repeated patients | Sets the sample size and whether positives exist in the stored data |
 | Server access or a run of scripts/server_run.sh | Failure rate and timing of the batch runner on many scans |
-| Abstract scope: program and motion explanation (supported) with triage as outlook | Decides what the January 26, 2027 abstract states |
+| Abstract D scope: reword so the static phantom is the main claim and motion is a labeled add-on from 20 paired cases (not done); triage stays an outlook | Decides what the January 26, 2027 abstract states |
 | Permission to show DIR-Lab images; AAPM length and figure rules; co-author review | Abstract submission |
